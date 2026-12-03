@@ -387,6 +387,45 @@ Independent panel agents remain future work. All panels currently share one pane
 active conversation, so panel submissions stay serial. Let field use of concurrent MCP clients
 show whether panel task selection and separate panel agents are worth adding.
 
+### TabRunner for macOS
+
+**Why:** The extension can work in your browser, but it can't work in Finder, TextEdit or other Mac
+apps. Build a separate native app for tasks across the desktop. Keep the Chromium extension for
+browser work.
+
+1. **Menu bar prototype.** Click the icon to open a small panel below it. Use SwiftUI's
+   `MenuBarExtra` in `.window` style so there's room for a task field, plan preview and Stop button
+   without opening a full app window. Closing the panel keeps the draft. The icon shows when a task
+   is running, and the panel shows the current step, result or what to do next. Opening it asks for
+   no desktop permissions.
+2. **First real task.** Approve inserting one line of text in a blank TextEdit window you select.
+   Use macOS Accessibility, which lets the app interact with other apps. Explain that permission
+   before asking for it. If access is off, offer to open System Settings and let the user retry
+   without losing the draft. The code that acts must check the approved app and window before each
+   action, and stop if the target changes or access is revoked. No screen capture or data sent off
+   the Mac in this pilot.
+3. **Expand one app at a time.** Test a second app before running tasks across several apps. Add
+   screen capture only if a task needs it, with separate consent and only for the selected window.
+   Say what would leave the Mac before sending any desktop data to a model provider. No remote control,
+   scheduled runs, shell commands or desktop tools via MCP in the first version.
+
+**Released apps to study** (all MIT; references, not dependencies):
+
+- [Peekaboo release][peekaboo-release]: [how it checks that a UI element belongs to the observed
+  window before acting][peekaboo-target].
+- [Hammerspoon release][hammerspoon-release]: [how it checks Accessibility access without opening
+  the system prompt][hammerspoon-permission].
+- [OnlySwitch release][onlyswitch-release]: [how the menu bar icon opens a panel attached to the
+  button][onlyswitch-panel]. It uses AppKit for the panel. Start with SwiftUI so we don't have to
+  manage a separate window or place it ourselves.
+
+[peekaboo-release]: https://github.com/openclaw/Peekaboo/releases/tag/v4.9.10
+[peekaboo-target]: https://github.com/openclaw/Peekaboo/blob/fa2f76ed24ea8bc76e0f000124c909e96db3e29d/Core/PeekabooAutomationKit/Sources/PeekabooAutomationKit/Services/UI/UIAutomationService%2BElementActions.swift#L40-L65
+[hammerspoon-release]: https://github.com/Hammerspoon/hammerspoon/releases/tag/1.1.1
+[hammerspoon-permission]: https://github.com/Hammerspoon/hammerspoon/blob/1469832361b4c3687ec7d589c1b4efe4d3b742ee/Hammerspoon/MJAccessibilityUtils.m#L8-L25
+[onlyswitch-release]: https://github.com/jacklandrin/OnlySwitch/releases/tag/release_3.7.0
+[onlyswitch-panel]: https://github.com/jacklandrin/OnlySwitch/blob/de4eb6b4878ae7d320808932613d353e6686f2d2/Modules/Sources/AppFeature/StatusBar/StatusBarController.swift#L315-L345
+
 ---
 
 ## Deliberately not doing
