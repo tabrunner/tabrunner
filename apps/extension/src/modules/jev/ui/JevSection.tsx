@@ -16,12 +16,10 @@ import { formatMoney } from "@/lib/format";
 import {
   JEV_HOSTS,
   JEV_HOST_IDS,
-  OPENCODE_JEV_MODELS,
-  OPENROUTER_FALLBACK_DECISION_MODELS,
+  listOpenCodeJevModels,
   listOpenRouterExecutorModels,
   openRouterBalance,
 } from "../hosts";
-import type { OpenCodeJevModel } from "../hosts";
 import {
   activeJevEntry,
   isJevEntryReady,
@@ -61,11 +59,8 @@ function checkError(e: unknown, host: DecisionHost): string {
 }
 
 function entryHostLabel(entry: JevEntry): string {
-  if (entry.host === "opencode") {
-    return `${JEV_HOSTS.opencode.label} · ${entry.model ?? "jev-1.13-free"}`;
-  }
-  if (entry.host === "openrouter" && entry.model) {
-    return `${JEV_HOSTS.openrouter.label} · ${entry.model}`;
+  if ((entry.host === "opencode" || entry.host === "openrouter") && entry.model) {
+    return `${JEV_HOSTS[entry.host].label} · ${entry.model}`;
   }
   return JEV_HOSTS[entry.host].label;
 }
@@ -116,17 +111,19 @@ export function JevSection() {
 
   const [editing, setEditing] = useState(false);
   const [host, setHost] = useState<DecisionHost>(active?.host ?? "opencode");
-  const [openCodeModel, setOpenCodeModel] = useState<OpenCodeJevModel>(
-    active?.host === "opencode" && active.model === "jev-1.13" ? "jev-1.13" : "jev-1.13-free",
-  );
-  const [openRouterModels, setOpenRouterModels] = useState<readonly DecisionModel[]>(
-    OPENROUTER_FALLBACK_DECISION_MODELS,
+  const [openCodeModel, setOpenCodeModel] = useState<string>(
+    active?.host === "opencode" ? (active.model ?? "") : "",
   );
   const [openRouterModel, setOpenRouterModel] = useState<string>(
-    active?.host === "openrouter" && active.model
-      ? active.model
-      : OPENROUTER_FALLBACK_DECISION_MODELS[0]!.id,
+    active?.host === "openrouter" ? (active.model ?? "") : "",
   );
+  const [liveModels, setLiveModels] = useState<{
+    requestKey: string;
+    host: DecisionHost;
+    models: readonly DecisionModel[];
+    error: string | null;
+  } | null>(null);
+  const [modelsAttempt, setModelsAttempt] = useState(0);
   const [apiKey, setApiKey] = useState("");
   const [accountId, setAccountId] = useState(active?.accountId ?? "");
   const [checking, setChecking] = useState(false);
@@ -135,6 +132,8 @@ export function JevSection() {
 
   const openRouterSavedKey =
     saved?.entries.find((e) => e.host === "openrouter" && e.apiKey)?.apiKey || openRouterKey;
+  const openCodeSavedKey =
+    saved?.entries.find((e) => e.host === "opencode" && e.apiKey)?.apiKey || openCodeKey;
   useEffect(() => {
     if (!openRouterSavedKey) return;
     let live = true;
@@ -145,24 +144,52 @@ export function JevSection() {
   }, [openRouterSavedKey]);
 
   const showForm = !saved || editing;
+  const hasModelCatalog = host === "opencode" || host === "openrouter";
+  const catalogKey =
+    host === "opencode" ? apiKey.trim() || openCodeSavedKey : apiKey.trim() || openRouterSavedKey;
+  const catalogRequestKey = `${host}:${catalogKey ?? ""}:${modelsAttempt}`;
   useEffect(() => {
-    if (!showForm || host !== "openrouter") return;
-    let live = true;
-    void listOpenRouterExecutorModels(apiKey.trim() || openRouterSavedKey).then((models) => {
-      if (!live) return;
-      setOpenRouterModels(models);
-      setOpenRouterModel((prev) =>
-        models.some((m) => m.id === prev) ? prev : (models[0]?.id ?? prev),
-      );
-    });
+    if (!showForm || !hasModelCatalog) return;
+    const controller = new AbortController();
+    const request =
+      host === "opencode"
+        ? listOpenCodeJevModels(catalogKey, controller.signal)
+        : listOpenRouterExecutorModels(catalogKey, controller.signal);
+    void request
+      .then((models) => {
+        if (controller.signal.aborted) return;
+        setLiveModels({ requestKey: catalogRequestKey, host, models, error: null });
+        if (host === "opencode") {
+          setOpenCodeModel((prev) => (prev ? prev : (models[0]?.id ?? "")));
+        } else {
+          setOpenRouterModel((prev) => (prev ? prev : (models[0]?.id ?? "")));
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setLiveModels({
+          requestKey: catalogRequestKey,
+          host,
+          models: [],
+          error: i18n.t("settings.jev.modelsFailed"),
+        });
+      });
     return () => {
-      live = false;
+      controller.abort();
     };
-  }, [showForm, host, apiKey, openRouterSavedKey]);
+  }, [showForm, hasModelCatalog, host, catalogKey, catalogRequestKey]);
 
   const info = JEV_HOSTS[host];
   const effectiveModel =
-    host === "opencode" ? openCodeModel : host === "openrouter" ? openRouterModel : undefined;
+    host === "opencode"
+      ? openCodeModel.trim()
+      : host === "openrouter"
+        ? openRouterModel.trim()
+        : undefined;
+  const modelsLoading = showForm && hasModelCatalog && liveModels?.requestKey !== catalogRequestKey;
+  const currentCatalog = liveModels?.host === host ? liveModels : null;
+  const catalogModels = currentCatalog?.models ?? [];
+  const catalogError = modelsLoading ? null : (currentCatalog?.error ?? null);
   const keyless = isKeylessJev({ host, ...(effectiveModel ? { model: effectiveModel } : {}) });
   const providerConnected =
     (host === "opencode" && openCodeConnected) || (host === "openrouter" && openRouterConnected);
@@ -171,6 +198,9 @@ export function JevSection() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const key = apiKey.trim();
+    if (hasModelCatalog && !effectiveModel) {
+      return setError(t("settings.jev.error.missingModel"));
+    }
     if (!key && !keyOptional) return setError(t("settings.jev.error.missingKey"));
     if (host === "cloudflare" && !accountId.trim()) {
       return setError(t("settings.jev.error.missingAccount"));
@@ -298,9 +328,9 @@ export function JevSection() {
                     onClick={() => {
                       setHost(entry.host);
                       if (entry.host === "opencode") {
-                        setOpenCodeModel(entry.model === "jev-1.13" ? "jev-1.13" : "jev-1.13-free");
-                      } else if (entry.host === "openrouter" && entry.model) {
-                        setOpenRouterModel(entry.model);
+                        setOpenCodeModel(entry.model ?? "");
+                      } else if (entry.host === "openrouter") {
+                        setOpenRouterModel(entry.model ?? "");
                       }
                       setAccountId(entry.accountId ?? "");
                       setApiKey("");
@@ -339,34 +369,86 @@ export function JevSection() {
             }}
             options={JEV_HOST_IDS.map((id) => ({ value: id, label: JEV_HOSTS[id].label }))}
           />
-          {host === "opencode" && (
-            <Select
-              label={t("settings.jev.model")}
-              value={openCodeModel}
-              onChange={(v) => {
-                const next = OPENCODE_JEV_MODELS.find((m) => m === v);
-                if (next) setOpenCodeModel(next);
-                setError(null);
-              }}
-              options={OPENCODE_JEV_MODELS.map((m) => ({
-                value: m,
-                label: m === "jev-1.13-free" ? t("settings.jev.modelFree") : m,
-              }))}
-            />
-          )}
-          {host === "openrouter" && (
-            <Select
-              label={t("settings.jev.model")}
-              value={openRouterModel}
-              onChange={(v) => {
-                setOpenRouterModel(v);
-                setError(null);
-              }}
-              options={openRouterModels.map((m) => ({
-                value: m.id,
-                label: m.name ? `${m.name} (${m.id})` : m.id,
-              }))}
-            />
+          {hasModelCatalog && (
+            <div className="flex flex-col gap-1.5">
+              {modelsLoading && catalogModels.length === 0 ? (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {t("enginePicker.loadingModels")}
+                </p>
+              ) : catalogModels.length > 0 ? (
+                <>
+                  <Select
+                    label={t("settings.jev.model")}
+                    value={host === "opencode" ? openCodeModel : openRouterModel}
+                    onChange={(v) => {
+                      if (host === "opencode") setOpenCodeModel(v);
+                      else setOpenRouterModel(v);
+                      setError(null);
+                    }}
+                    options={[
+                      ...(effectiveModel && !catalogModels.some((m) => m.id === effectiveModel)
+                        ? [{ value: effectiveModel, label: effectiveModel }]
+                        : []),
+                      ...catalogModels.map((m) => ({
+                        value: m.id,
+                        label:
+                          host === "opencode" && m.id.endsWith("-free")
+                            ? t("settings.jev.modelFree", { model: m.id })
+                            : m.name && m.name !== m.id
+                              ? `${m.name} (${m.id})`
+                              : m.id,
+                      })),
+                    ]}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    disabled={modelsLoading}
+                    onClick={() => setModelsAttempt((n) => n + 1)}
+                  >
+                    {t(
+                      modelsLoading
+                        ? "enginePicker.refreshingModels"
+                        : "enginePicker.refreshModels",
+                    )}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <TextField
+                    label={t("settings.jev.model")}
+                    value={host === "opencode" ? openCodeModel : openRouterModel}
+                    onChange={(e) => {
+                      if (host === "opencode") setOpenCodeModel(e.target.value);
+                      else setOpenRouterModel(e.target.value);
+                      setError(null);
+                    }}
+                    placeholder={t("modelPicker.freeTextPlaceholder")}
+                    spellCheck={false}
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      role={catalogError ? "alert" : "status"}
+                      className="text-xs text-neutral-500 dark:text-neutral-400"
+                    >
+                      {catalogError ?? t("settings.jev.modelsEmpty")}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      disabled={modelsLoading}
+                      onClick={() => setModelsAttempt((n) => n + 1)}
+                    >
+                      {t("enginePicker.refreshModels")}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
           )}
           <PasswordField
             label={keyFieldLabel(host, keyOptional)}

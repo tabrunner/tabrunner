@@ -207,20 +207,6 @@ describe("pickLatestModel", () => {
   });
 });
 
-describe("auto naming agrees with the run's fallback", () => {
-  // The run resolves auto to `preset.models[0]` when nothing is stored or
-  // listed; the picker names auto via pickLatestModel over that same list.
-  // A tie-break flip here makes the chip say one model while the run uses
-  // another — pinning the convention holds both surfaces in step.
-  it("every preset's newest-by-tie-break is its first entry", () => {
-    for (const preset of PRESETS) {
-      if (preset.models.length === 0) continue;
-      const latest = pickLatestModel(preset.models.map((id) => ({ id })));
-      expect(latest?.id).toBe(preset.models[0]);
-    }
-  });
-});
-
 describe("resolveProviderModel", () => {
   it("returns the persisted model without fetching", async () => {
     const mock = stubFetch(200, { data: [] });
@@ -259,10 +245,11 @@ describe("resolveProviderModel", () => {
     expect(resolved.supportsImages).toBe(true);
   });
 
-  it("falls back to the preset's first model when the endpoint can't list", async () => {
+  it("throws a clear error when a preset endpoint can't list and no model is set", async () => {
     stubFetch(404, {});
-    const resolved = await resolveProviderModel(anthropicConfig);
-    expect(resolved.model).toBe("k3"); // first entry of the refreshed kimi preset
+    await expect(resolveProviderModel(anthropicConfig)).rejects.toThrow(
+      /Choose a model in the chat/,
+    );
   });
 
   it("throws a clear error when nothing can resolve a model", async () => {
@@ -622,16 +609,62 @@ describe("disabled chat providers", () => {
   });
 });
 
-describe("listModels for a backend with no list route", () => {
-  it("returns nothing for Antigravity and never calls out: the preset is the list", async () => {
-    const mock = stubFetch(200, {});
-    const models = await listModels({
-      id: "antigravity",
-      shape: "gemini",
-      baseUrl: "https://daily-cloudcode-pa.googleapis.com",
-      apiKey: "at-1",
+describe("Google Antigravity live model discovery", () => {
+  const antigravity: ProviderConfig = {
+    ...openaiConfig,
+    id: "antigravity",
+    name: "Google Antigravity",
+    shape: "gemini",
+    baseUrl: "https://daily-cloudcode-pa.googleapis.com",
+    apiKey: "",
+    auth: {
+      accessToken: "at-1",
+      refreshToken: "rt-1",
+      expiresAt: Date.now() + 3_600_000,
+      projectId: "proj-1",
+    },
+  };
+
+  it("stamps the CLI user agent, queries fetchAvailableModels, and validates pins live", async () => {
+    const updateSessionRules = vi.fn(() => Promise.resolve());
+    (globalThis as Record<string, unknown>).chrome = {
+      declarativeNetRequest: { updateSessionRules },
+      runtime: { getManifest: () => ({ version: "0.0.0-test" }) },
+    };
+    const mock = stubFetch(200, {
+      models: {
+        "gemini-4-argon-high": { displayName: "Gemini 4 Argon", maxTokens: 1_000_000 },
+        "claude-sonnet-4-6": { displayName: "Claude Sonnet 4.6", maxTokens: 200_000 },
+      },
+      agentModelSorts: [{ groups: [{ modelIds: ["gemini-4-argon-high", "claude-sonnet-4-6"] }] }],
     });
-    expect(models).toEqual([]);
-    expect(mock).not.toHaveBeenCalled();
+    await saveProvider(antigravity);
+
+    const models = await listStoredModels(antigravity);
+    expect(models).toEqual([
+      { id: "gemini-4-argon-high", name: "Gemini 4 Argon", contextLength: 1_000_000 },
+      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", contextLength: 200_000 },
+    ]);
+    expect(updateSessionRules).toHaveBeenCalled();
+    const [url, init] = mock.mock.calls[0]!;
+    expect(url).toBe("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ project: "proj-1" });
+    expect((await resolveProviderModel(antigravity)).model).toBe("gemini-4-argon-high");
+    await expect(
+      resolveProviderModel({ ...antigravity, model: "retired-model" }),
+    ).rejects.toMatchObject({ kind: "model", status: 400 });
+  });
+
+  it("queries non-ChatGPT responses endpoints live instead of returning an empty bypass", async () => {
+    const mock = stubFetch(200, { data: [{ id: "muse-spark-2" }] });
+    const models = await listModels({
+      id: "meta",
+      shape: "responses",
+      baseUrl: "https://api.meta.ai/v1",
+      apiKey: "meta-token",
+    });
+    expect(mock.mock.calls[0]![0]).toBe("https://api.meta.ai/v1/models");
+    expect(models).toEqual([{ id: "muse-spark-2" }]);
   });
 });

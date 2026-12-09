@@ -1,3 +1,4 @@
+import { defaultDecisionModel } from "@providerkit/core/decisions";
 import type { DecisionHost } from "@providerkit/core/decisions";
 import { createLogger } from "@/lib/logger";
 import { createWriteQueue, defineItem } from "@/lib/storage";
@@ -40,7 +41,7 @@ function normalizeEntry(raw: unknown): JevEntry | null {
     typeof r.model === "string" && r.model
       ? r.model
       : r.host === "opencode"
-        ? "jev-1.13-free"
+        ? defaultDecisionModel("opencode")
         : undefined;
   const apiKey = typeof r.apiKey === "string" && r.apiKey ? r.apiKey : undefined;
   const accountId = typeof r.accountId === "string" && r.accountId ? r.accountId : undefined;
@@ -93,9 +94,9 @@ export const jevSettingsItem: StorageItem<JevSettings | null> = {
 
 const serialized = createWriteQueue();
 
-/** Does this Jev option work without an API key? Only OpenCode Zen's free tier does. */
+/** Does this Jev option work without an API key? Only OpenCode Zen's `-free` tier does. */
 export function isKeylessJev(conn: Pick<JevConnection, "host" | "model">): boolean {
-  return conn.host === "opencode" && (conn.model ?? "jev-1.13-free") === "jev-1.13-free";
+  return conn.host === "opencode" && Boolean(conn.model?.endsWith("-free"));
 }
 
 /** Whether a saved entry currently has a credential (its own key, keyless free tier,
@@ -118,7 +119,7 @@ export function isJevEntryReady(
 export async function resolveJevConnection(conn: JevConnection): Promise<JevConnection> {
   const normalized: JevConnection = {
     ...conn,
-    ...(conn.host === "opencode" ? { model: conn.model ?? "jev-1.13-free" } : {}),
+    ...(conn.host === "opencode" ? { model: conn.model ?? defaultDecisionModel("opencode") } : {}),
   };
   if (normalized.apiKey) return normalized;
   if (normalized.host === "opencode" || normalized.host === "openrouter") {

@@ -1,4 +1,8 @@
-import { antigravityUserAgent, OPENCODE_CLI_USER_AGENT } from "@providerkit/core";
+import {
+  ANTIGRAVITY_CLI_USER_AGENT,
+  antigravityUserAgent,
+  OPENCODE_CLI_USER_AGENT,
+} from "@providerkit/core";
 import { PRESETS } from "./presets";
 import { createLogger } from "@/lib/logger";
 
@@ -121,15 +125,20 @@ function zenUserAgentRule(): chrome.declarativeNetRequest.Rule {
 }
 
 /**
- * Cloud Code Assist serves `gemini-4-argon` to the Antigravity CLI and the rest
- * to its IDE, and tells them apart by User-Agent. A model is known per run, so
- * a run restamps this before it streams; until then it holds the IDE one, which
- * is what sign-in sends.
+ * Cloud Code Assist serves Argon models to the Antigravity CLI and the rest to
+ * its IDE, and tells them apart by User-Agent. A model is known per run, so a
+ * run restamps this before it streams; model discovery uses the CLI User-Agent
+ * so the full catalog is returned; until then it holds the IDE one, which is
+ * what sign-in sends.
  */
-function antigravityUserAgentRule(model: string): chrome.declarativeNetRequest.Rule {
-  return userAgentRule(ANTIGRAVITY_UA_RULE_ID, antigravityUserAgent(model), {
+function antigravityUserAgentRuleFor(userAgent: string): chrome.declarativeNetRequest.Rule {
+  return userAgentRule(ANTIGRAVITY_UA_RULE_ID, userAgent, {
     requestDomains: ["cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"],
   });
+}
+
+function antigravityUserAgentRule(model: string): chrome.declarativeNetRequest.Rule {
+  return antigravityUserAgentRuleFor(antigravityUserAgent(model));
 }
 
 /**
@@ -149,6 +158,18 @@ export async function stampAntigravityUserAgent(model: string): Promise<void> {
   } catch (e) {
     // The call still goes out with Chrome's own UA; the endpoint decides.
     log.warn("could not stamp the Antigravity user agent:", e);
+  }
+}
+
+/** Stamp the Antigravity CLI User-Agent before fetching the live model catalog. */
+export async function stampAntigravityModelsUserAgent(): Promise<void> {
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [ANTIGRAVITY_UA_RULE_ID],
+      addRules: [antigravityUserAgentRuleFor(ANTIGRAVITY_CLI_USER_AGENT)],
+    });
+  } catch (e) {
+    log.warn("could not stamp the Antigravity models user agent:", e);
   }
 }
 

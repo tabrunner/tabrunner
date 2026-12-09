@@ -164,21 +164,19 @@ The load-bearing details of talking to each provider shape. Read this when a tas
 - **Stop is not an error.** User abort is normal control flow: the loop ends with `done`,
   never a red bubble. The `done` event carries the model's final summary — on tool-only
   final turns it IS the answer, so the panel renders it when no text was streamed.
-- **Model lists come from the connection.** `listModels` (`models.ts`) reads
-  `GET {base}/v1/models` (Anthropic) or `GET {base}/models` (OpenAI, with non-chat ids
-  filtered). Most providers resolve a saved model first, then the newest listed model,
-  then the preset's first model. Endpoints without a list route can still use presets
-  or a manually entered model.
-  ChatGPT is different: `listChatGPTModels` from `@providerkit/core/auth` reads the
-  signed-in account's Codex catalog with its bearer, account id and client version.
-  Auto follows that catalog's priority. A saved model must still appear in it, and
-  reasoning effort is limited to the levels the account catalog reports. No static
-  ChatGPT shelf or completion probes stand in for an unavailable catalog.
+- **Model lists come from the connection.** No preset ships a hardcoded model list.
+  `listModels` (`models.ts`) queries the provider's own catalog: `GET {base}/v1/models`
+  (Anthropic), `GET {base}/models` (OpenAI, Gemini and non-ChatGPT Responses),
+  `listChatGPTModels` from `@providerkit/core/auth` for ChatGPT, and
+  `listAntigravityModels` from `@providerkit/core/auth` (after stamping the Antigravity CLI
+  `User-Agent`) for Google Antigravity. Auto resolves to the newest listed model (or catalog
+  priority on ChatGPT/Antigravity). Endpoints without a list route require entering a model id
+  manually in the picker.
   The picker, slash menu and run use the same connection-keyed cache. A failed refresh
   keeps the last list and marks it as possibly out of date; an empty account catalog
-  stays empty. The picker offers Refresh models in place. Runs revalidate ChatGPT and
-  public Zen models before sending a task and never silently change a saved model.
-  Human labels stay in `ModelInfo.name`; ids stay on the wire and in tooltips.
+  stays empty. The picker offers Refresh models in place. Runs revalidate ChatGPT,
+  Antigravity and public Zen models before sending a task and never silently change a saved
+  model. Human labels stay in `ModelInfo.name`; ids stay on the wire and in tooltips.
   Reported context windows feed `context-window.ts`, below ceilings learned from real
   rejections and above the 200k default.
 - **Zen chat stays behind a disabled preset flag.** `ProviderPreset.disabled` makes an

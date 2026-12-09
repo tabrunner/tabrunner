@@ -1,4 +1,9 @@
-import type { ModelRate } from "@providerkit/core";
+import {
+  classifyHttp,
+  OPENCODE_PUBLIC_API_KEY,
+  ProviderError,
+  type ModelRate,
+} from "@providerkit/core";
 import {
   createDecisionClient,
   defaultDecisionModel,
@@ -16,8 +21,8 @@ import { TOKEN_BUDGET } from "./request";
  * TabRunner's side of the five decision-model hosts. The wire (URLs, envelopes,
  * answer checks, retries, and OpenRouter's decision catalog) is
  * `@providerkit/core/decisions`; what stays here is what the package can't
- * know: how the hosts are named and linked in Settings, the fallback list when
- * offline, the price we bill at, and OpenRouter's balance.
+ * know: how the hosts are named and linked in Settings, OpenCode's live Jev
+ * listing, the price we bill at, and OpenRouter's balance.
  */
 
 export type JevHost = DecisionHost;
@@ -31,43 +36,7 @@ export const JEV_HOST_IDS = [
   "vercel",
 ] as const satisfies readonly JevHost[];
 
-/** Models OpenCode Zen serves on `/zen/v1/systemone`. */
-export const OPENCODE_JEV_MODELS = ["jev-1.13-free", "jev-1.13"] as const;
-export type OpenCodeJevModel = (typeof OPENCODE_JEV_MODELS)[number];
-
-/** Cold-start fallback for OpenRouter's decision model picker before the live
- *  catalog lands (or when offline). Excludes `respan/span-01*`, which only
- *  accepts `noul` questions and cannot choose browser actions. */
-export const OPENROUTER_FALLBACK_DECISION_MODELS: readonly DecisionModel[] = [
-  {
-    id: "baseten/mammoth-1:free",
-    name: "Baseten: Mammoth 1 (free)",
-    inputModalities: ["text"],
-    contextLength: 16_384,
-    rate: { input: 0, output: 0, cacheRead: 0 },
-  },
-  {
-    id: "baseten/elephant-1:free",
-    name: "Baseten: Elephant 1 (free)",
-    inputModalities: ["text"],
-    contextLength: 16_384,
-    rate: { input: 0, output: 0, cacheRead: 0 },
-  },
-  {
-    id: "inception/mercury-decide:free",
-    name: "Inception: Mercury Decide (free)",
-    inputModalities: ["text", "image"],
-    contextLength: 65_536,
-    rate: { input: 0, output: 0, cacheRead: 0 },
-  },
-  {
-    id: "~typesafe/jev-latest",
-    name: "TypeSafe: Jev Latest",
-    inputModalities: ["text", "image"],
-    contextLength: 262_144,
-    rate: { input: 0.042, output: 0, cacheRead: 0.042 },
-  },
-];
+const JEV_MODEL_PATTERN = /\bjev\b/i;
 
 /** Can this decision model answer `choice` questions for the browser executor? */
 export function isExecutorCompatibleModel(model: Pick<DecisionModel, "questionTypes">): boolean {
@@ -75,29 +44,74 @@ export function isExecutorCompatibleModel(model: Pick<DecisionModel, "questionTy
 }
 
 /**
+ * Lists OpenCode Zen's live Jev decision models from `/zen/v1/models`,
+ * with free models sorted first. Throws on failure rather than falling back
+ * to a hardcoded list.
+ */
+export async function listOpenCodeJevModels(
+  apiKey?: string,
+  signal?: AbortSignal,
+): Promise<DecisionModel[]> {
+  const res = await fetch("https://opencode.ai/zen/v1/models", {
+    headers: { Authorization: `Bearer ${apiKey?.trim() || OPENCODE_PUBLIC_API_KEY}` },
+    signal: signal ?? AbortSignal.timeout(8_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new ProviderError(
+      "decisions:opencode",
+      classifyHttp(res.status, text),
+      `OpenCode Zen refused the model list request (HTTP ${res.status}).`,
+      { status: res.status, body: text.slice(0, 2_000) },
+    );
+  }
+  const body = (await res.json()) as { data?: unknown };
+  if (!Array.isArray(body.data)) {
+    throw new ProviderError(
+      "decisions:opencode",
+      "unknown",
+      "OpenCode Zen returned no model list.",
+    );
+  }
+  const out: DecisionModel[] = [];
+  for (const entry of body.data) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id.trim() : "";
+    if (!id || !JEV_MODEL_PATTERN.test(id)) continue;
+    const name = typeof row.name === "string" && row.name.trim() ? row.name.trim() : id;
+    out.push({
+      id,
+      name,
+      inputModalities: ["text"],
+      ...(id.endsWith("-free") ? { rate: { input: 0, output: 0, cacheRead: 0 } } : {}),
+    });
+  }
+  return out.sort((a, b) => {
+    const aFree = a.id.endsWith("-free") ? 0 : 1;
+    const bFree = b.id.endsWith("-free") ? 0 : 1;
+    return aFree - bFree;
+  });
+}
+
+/**
  * Lists OpenRouter decision models that can drive the browser executor (`choice`
- * questions supported), with free models sorted first. Falls back to the
- * cold-start list if the network call fails.
+ * questions supported), with free models sorted first. Throws on failure rather
+ * than falling back to a hardcoded list.
  */
 export async function listOpenRouterExecutorModels(
   apiKey?: string,
   signal?: AbortSignal,
 ): Promise<DecisionModel[]> {
-  try {
-    const models = await listOpenRouterDecisionModels({
-      ...(apiKey ? { apiKey } : {}),
-      ...(signal ? { signal } : {}),
-    });
-    const compatible = models.filter(isExecutorCompatibleModel);
-    if (compatible.length === 0) return [...OPENROUTER_FALLBACK_DECISION_MODELS];
-    return compatible.sort((a, b) => {
-      const aFree = (a.rate?.input ?? 1) === 0 ? 0 : 1;
-      const bFree = (b.rate?.input ?? 1) === 0 ? 0 : 1;
-      return aFree - bFree;
-    });
-  } catch {
-    return [...OPENROUTER_FALLBACK_DECISION_MODELS];
-  }
+  const models = await listOpenRouterDecisionModels({
+    ...(apiKey ? { apiKey } : {}),
+    ...(signal ? { signal } : {}),
+  });
+  return models.filter(isExecutorCompatibleModel).sort((a, b) => {
+    const aFree = (a.rate?.input ?? 1) === 0 ? 0 : 1;
+    const bFree = (b.rate?.input ?? 1) === 0 ? 0 : 1;
+    return aFree - bFree;
+  });
 }
 
 /** Token budget for one executor step, clamped to half of smaller models' windows. */

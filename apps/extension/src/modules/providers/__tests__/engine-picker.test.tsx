@@ -187,4 +187,65 @@ describe("account model picker", () => {
     expect(container.querySelector("input")).toBeNull();
     expect(container.textContent).not.toContain("gpt-6-sol");
   });
+
+  it("loads Google Antigravity models live without falling back to hardcoded presets", async () => {
+    const updateSessionRules = vi.fn(() => Promise.resolve());
+    (globalThis as Record<string, unknown>).chrome = {
+      declarativeNetRequest: { updateSessionRules },
+      runtime: { getManifest: () => ({ version: "0.0.0-test" }) },
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          models: { "live-antigravity-model": { displayName: "Live Antigravity" } },
+          agentModelSorts: [{ groups: [{ modelIds: ["live-antigravity-model"] }] }],
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const ag: ProviderConfig = {
+      id: "antigravity",
+      name: "Google Antigravity",
+      shape: "gemini",
+      baseUrl: "https://daily-cloudcode-pa.googleapis.com",
+      apiKey: "",
+      auth: {
+        accessToken: "ag-token",
+        refreshToken: "ag-refresh",
+        expiresAt: Date.now() + 3_600_000,
+        projectId: "proj-1",
+      },
+      createdAt: 0,
+    };
+    await render(ag);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("did not load");
+    expect(container.textContent).not.toContain("gemini-4-argon");
+    await act(async () => button("Refresh models").click());
+    expect(button("Live Antigravity")).toBeDefined();
+  });
+
+  it("offers refresh and manual entry when a keyed endpoint cannot list models", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ message: "Not support" }, { status: 404 })),
+    );
+    const onPick = vi.fn();
+    const qwen: ProviderConfig = {
+      id: "qwen",
+      name: "Qwen",
+      shape: "anthropic",
+      baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
+      apiKey: "sk-qwen",
+      createdAt: 0,
+    };
+    await render(qwen, [qwen], onPick);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Refresh models");
+    expect(container.textContent).not.toContain("qwen3.8-max");
+    expect(button("Refresh models")).toBeDefined();
+    const input = container.querySelector("input");
+    if (!(input instanceof HTMLInputElement)) throw new Error("Missing manual model input");
+    expect(button("Use")).toBeDefined();
+  });
 });

@@ -11,10 +11,11 @@ import {
   OPENCODE_PUBLIC_API_KEY,
   ProviderError as CoreProviderError,
 } from "@providerkit/core";
-import { listChatGPTModels } from "@providerkit/core/auth";
+import { listAntigravityModels, listChatGPTModels } from "@providerkit/core/auth";
 import { usesZenFreeAccess } from "./zen";
 import { anthropicHeaders, anthropicOAuthHeaders, networkError, providerHeaders } from "./http";
 import { ensureProviderCredential } from "./credential";
+import { stampAntigravityModelsUserAgent } from "./origin";
 import { assertChatProviderSupported } from "./status";
 import { i18n } from "@/i18n";
 
@@ -71,24 +72,19 @@ export function writeModelsCache(target: ModelsTarget, models: ModelInfo[]): voi
 }
 
 /**
- * The models a provider can serve, best-effort and synchronous: this session's
- * live listing when one already landed, else the preset's static list. The
- * slash-command picker can't await — a cold cache narrows to presets instead.
+ * Models cached from this session's live listing for `p`, or empty before the
+ * first listing lands. Never returns hardcoded preset models.
  */
 export function knownModels(p: ProviderConfig): ModelInfo[] {
-  const cached = readModelsCache(modelsTarget(p));
-  if (cached && (cached.length > 0 || p.id === "chatgpt" || usesZenFreeAccess(p))) return cached;
-  const fallback = PRESETS.find((pr) => pr.id === p.id)?.models.map((id) => ({ id })) ?? [];
-  return usesZenFreeAccess(p) ? fallback.filter((model) => isZenFreeModel(model.id)) : fallback;
+  return readModelsCache(modelsTarget(p)) ?? [];
 }
 
 /**
- * Live model listing — the anti-staleness seam. Both wire shapes expose a
- * list route (anthropic: GET {base}/v1/models, openai: GET {base}/models);
- * presets are only the fallback when an endpoint doesn't (QwenCloud 404s).
+ * Live model listing: queries the provider's own catalog endpoint.
+ * Never returns static fallback model lists.
  */
 export async function listModels(
-  // `id` is optional because the add form checks a key it has not named yet —
+  // `id` is optional because the add form checks a key it has not named yet,
   // and a provider with no id has no preset, so no extra headers either.
   config: Pick<ProviderConfig, "shape" | "baseUrl" | "apiKey" | "auth"> & { id?: string },
   signal?: AbortSignal,
@@ -128,12 +124,33 @@ export async function listModels(
       );
     }
   }
-  // Other Responses backends and Cloud Code Assist still use their static shelf.
-  if (config.shape === "responses" || PRESETS.some((p) => p.id === config.id && p.staticModels)) {
-    return [];
+  if (config.id === "antigravity") {
+    await stampAntigravityModelsUserAgent();
+    try {
+      return await listAntigravityModels(
+        {
+          accessToken: config.auth?.accessToken ?? config.apiKey,
+          ...(config.auth?.projectId ? { projectId: config.auth.projectId } : {}),
+        },
+        { signal, timeoutMs: 8_000 },
+      );
+    } catch (error) {
+      if (isTransportFailure(error)) {
+        throw networkError({ id: config.id, name: "Google Antigravity", auth: config.auth });
+      }
+      if (!(error instanceof CoreProviderError)) throw error;
+      throw new ProviderError(
+        i18n.t("errors.modelListError", {
+          status: error.status ?? 0,
+          detail: error.body ?? error.message,
+        }),
+        error.status ?? 0,
+        error.kind,
+      );
+    }
   }
   // Native Gemini lists at GET {base}/models with the key in a header, and
-  // answers a different shape ({models:[{name:"models/x"}]}) — parsed below.
+  // answers a different shape ({models:[{name:"models/x"}]}) parsed below.
   if (config.shape === "gemini") return listGeminiModels(config, signal);
   const url = apiUrl(config.baseUrl, config.shape === "anthropic" ? "/v1/models" : "/models");
   // Signed-in providers list with their access token (OAuth-token mode); key
@@ -158,7 +175,10 @@ export async function listModels(
   }
 
   const entries = parseModelEntries(await res.json(), config.id);
-  const chat = config.shape === "openai" ? entries.filter((m) => !isNonChatModel(m.id)) : entries;
+  const chat =
+    config.shape === "openai" || config.shape === "responses"
+      ? entries.filter((m) => !isNonChatModel(m.id))
+      : entries;
   return usesZenFreeAccess(config) ? chat.filter((model) => isZenFreeModel(model.id)) : chat;
 }
 
@@ -282,7 +302,7 @@ export async function resolveProviderModel(
   const supportsImages = preset?.supportsImages ?? true;
 
   const ready = await ensureProviderCredential(config);
-  const model = await resolveModelId(ready, preset);
+  const model = await resolveModelId(ready);
   return {
     ...ready,
     model,
@@ -325,12 +345,9 @@ export function effectiveEffort(
   return effort && effortLevels(p, model).includes(effort) ? effort : undefined;
 }
 
-/** The model id, before routing: persisted choice, else newest listed, else preset fallback. */
-async function resolveModelId(
-  config: ProviderConfig,
-  preset: ProviderPreset | undefined,
-): Promise<string> {
-  if (config.id === "chatgpt" || usesZenFreeAccess(config)) {
+/** The model id, before routing: persisted choice or newest from live listing. */
+async function resolveModelId(config: ProviderConfig): Promise<string> {
+  if (config.id === "chatgpt" || config.id === "antigravity" || usesZenFreeAccess(config)) {
     const models = await listStoredModels(config);
     if (config.model && !models.some((model) => model.id === config.model)) {
       throw new ProviderError(
@@ -353,11 +370,8 @@ async function resolveModelId(
     const latest = pickLatestModel(await listStoredModels(config));
     if (latest) return latest.id;
   } catch {
-    // Endpoint has no list route (or is unreachable) — fall through to preset.
+    // Endpoint has no list route or is unreachable: require a manual choice.
   }
-
-  const presetFallback = preset?.models[0];
-  if (presetFallback) return presetFallback;
 
   throw new ProviderError(i18n.t("errors.noModel", { name: config.name }), 0);
 }
@@ -367,21 +381,24 @@ async function resolveModelId(
  * one base (`…/zen/v1`) for completions and Responses; the Anthropic Messages
  * endpoint sits one level up (`…/zen/v1/messages`), so a routed model sheds
  * the `/v1` suffix the preset carries and the adapter re-appends its own
- * `/v1/messages`. Unlisted models stay on the preset's shape and base —
- * today's behaviour, never a regression.
+ * `/v1/messages`. Free Zen models and unmatched ids stay on the preset's
+ * default shape and base.
  */
-function routeModel(
+export function routeModel(
   preset: ProviderPreset | undefined,
   baseUrl: string,
   model: string,
 ): Pick<ResolvedProviderConfig, "shape" | "baseUrl"> | undefined {
   if (!preset?.modelRoutes) return undefined;
-  if (preset.modelRoutes.responses?.includes(model)) return { shape: "responses", baseUrl };
-  if (preset.modelRoutes.gemini?.includes(model)) return { shape: "gemini", baseUrl };
-  if (preset.modelRoutes.anthropic?.includes(model)) {
+  if (preset.free && isZenFreeModel(model)) return undefined;
+  const match = preset.modelRoutes.find((rule) =>
+    rule.prefixes.some((prefix) => model.startsWith(prefix)),
+  );
+  if (!match || match.shape === preset.shape) return undefined;
+  if (match.shape === "anthropic") {
     return { shape: "anthropic", baseUrl: baseUrl.replace(/\/v1\/?$/, "") };
   }
-  return undefined;
+  return { shape: match.shape, baseUrl };
 }
 
 function parseModelEntries(body: unknown, providerId?: string): ModelInfo[] {

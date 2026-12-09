@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { OPENCODE_CLI_USER_AGENT } from "@providerkit/core";
-import { initProviderOriginStrip, providerHosts, stampAntigravityUserAgent } from "../origin";
+import {
+  initProviderOriginStrip,
+  providerHosts,
+  stampAntigravityModelsUserAgent,
+  stampAntigravityUserAgent,
+} from "../origin";
 import { PRESETS } from "../presets";
 
 /**
@@ -114,6 +119,12 @@ describe("user agent stamping", () => {
     expect(addedRules(1)[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/ide/");
     // It replaces its own rule rather than piling up a second one.
     expect(updateSessionRules.mock.calls[1]?.[0]).toMatchObject({ removeRuleIds: [3] });
+  });
+
+  it("stamps the CLI user agent before listing Antigravity models", async () => {
+    await stampAntigravityModelsUserAgent();
+    expect(addedRules(0)[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/cli/");
+    expect(updateSessionRules.mock.calls[0]?.[0]).toMatchObject({ removeRuleIds: [3] });
   });
 
   it("lets the call go out when the rule cannot be set", async () => {
