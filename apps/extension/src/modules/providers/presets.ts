@@ -4,7 +4,12 @@ import { copilotHeaders } from "@providerkit/core/auth";
 import { appName } from "./oauth";
 import { i18n } from "@/i18n";
 
-/** Preset provider — just data, no code. Adding a provider starts here. */
+export interface ModelRouteRule {
+  prefixes: readonly string[];
+  shape: ProviderShape;
+}
+
+/** Preset provider: transport data only. Models are always fetched live. */
 export interface ProviderPreset {
   id: string;
   name: string;
@@ -12,7 +17,6 @@ export interface ProviderPreset {
   disabled?: true;
   shape: ProviderShape;
   baseUrl: string;
-  models: string[];
   apiKeyUrl?: string;
   /** Brand accent for the icon tile */
   color: string;
@@ -47,11 +51,6 @@ export interface ProviderPreset {
    * sits behind a gate that only OpenCode's own client passes — see zen.ts.
    */
   free?: true;
-  /**
-   * The backend has no model-list route, so `models` is the list. Cloud Code
-   * Assist behind Antigravity is one; ChatGPT instead lists its account catalog.
-   */
-  staticModels?: true;
   /**
    * Gemini-shape only: the request path, when the backend routes by something
    * other than the model name. Antigravity's `/v1internal:…` takes the model in
@@ -125,20 +124,11 @@ export interface ProviderPreset {
    */
   responsesCacheKey?: true;
   /**
-   * Models on this endpoint that don't speak the preset's own shape. OpenCode's
-   * gateway serves each model family on its own wire endpoint — GPT/Grok/
-   * Muse-Spark on Responses, Claude/Qwen on Anthropic Messages, the rest
-   * (DeepSeek/GLM/Kimi/MiniMax/the free shelf) on chat completions — and a
-   * model called on the wrong endpoint answers 500, not a helpful 404. The
-   * tables come from OpenCode's own Zen/Go docs; anything unlisted stays on
-   * the preset's shape, which is today's behaviour, never a regression.
+   * Prefix-based wire routing for gateway presets that serve different model
+   * families on different endpoints (OpenCode Zen/Go). First matching rule wins;
+   * anything unmatched stays on the preset's default shape.
    */
-  modelRoutes?: {
-    responses?: string[];
-    anthropic?: string[];
-    /** Google's own wire, at the gateway's `…/v1/models/<id>:streamGenerateContent`. */
-    gemini?: string[];
-  };
+  modelRoutes?: readonly ModelRouteRule[];
 }
 
 export type IconKey =
@@ -186,18 +176,7 @@ export const PRESETS: ProviderPreset[] = [
     shape: "gemini",
     baseUrl: "https://daily-cloudcode-pa.googleapis.com",
     path: "/v1internal:streamGenerateContent?alt=sse",
-    models: [
-      "gemini-4-argon",
-      "gemini-3.8-flash",
-      "gemini-3.7-flash",
-      "gemini-3.1-pro",
-      "claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-sonnet-4-6",
-      "claude-opus-4-6-thinking",
-    ],
     auth: "oauth",
-    staticModels: true,
     color: "#1E88E5",
     icon: "gemini",
   },
@@ -209,78 +188,39 @@ export const PRESETS: ProviderPreset[] = [
     // the first thing the form shows) or paste a key (`apiKeyUrl`). Free means
     // $0 per token, NOT no card: an OpenCode account wants billing details
     // before it issues a key at all.
-    //
-    // `models` is the cold start, in Zen's own listing order (free shelf first,
-    // which is also what "auto" resolves to once the live listing lands). The
-    // shelf rotates, and a retired free id answers 500, so the live listing is
-    // the authority. Checked against it 2026-10-21; the free ids below each
-    // answered a streamed call that offered a tool.
     id: "opencode",
     name: "OpenCode Zen",
     // Keep the integration for a future repair; current free requests are rejected.
     disabled: true,
     shape: "openai",
     baseUrl: "https://opencode.ai/zen/v1",
-    models: [
-      "big-pickle",
-      "mimo-v2.6-flash-free",
-      "deepseek-v4.1-flash-free",
-      "glm-5.3-flash-free",
-      "minimax-m3.1-flash-free",
-      "glm-5.3",
-      "claude-sonnet-5-5",
-      "gpt-5.5",
-    ],
     apiKeyUrl: "https://opencode.ai/auth",
     signIn: "account",
     free: true,
     sessionHeader: "x-opencode-session",
     effortDialect: "opencode-go",
     // Zen serves each model family on its own wire: Claude and Qwen on Messages,
-    // GPT/Grok/Muse on Responses, Gemini on Google's own, the rest (DeepSeek,
-    // GLM, Kimi, MiniMax, the whole free shelf) on chat completions. A model
-    // called on the wrong wire answers 500, not a helpful 404. These lists are
-    // the live /models of 2026-10-21 sorted by family; a model missing from
-    // them stays on chat completions until it is added.
-    modelRoutes: {
-      responses: [
-        "gpt-6.1-sol",
-        "gpt-6-astra",
-        "gpt-6-luna",
-        "gpt-5.6-terra",
-        "gpt-5.5",
-        "gpt-5.5-pro",
-        "gpt-5.4-mini",
-        "gpt-5.4-nano",
-        "gpt-5.3-codex",
-        "gpt-5.3-codex-spark",
-        "grok-4.7",
-        "grok-build-0.1",
-        "muse-wonder-1.0",
-      ],
-      anthropic: [
-        "claude-fable-5-1",
-        "claude-opus-5-5",
-        "claude-opus-5-5-backup",
-        "claude-sonnet-5-5",
-        "claude-haiku-5-5",
-        "qwen3.8-flash",
-        "qwen3.6-plus",
-      ],
-      gemini: ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro"],
-    },
+    // GPT/Grok/Muse on Responses, Gemini on Google's own, and the free shelf plus
+    // everything else on chat completions.
+    modelRoutes: [
+      {
+        prefixes: ["claude-", "qwen3.8-flash", "qwen3.7", "qwen3.6", "qwen3.5"],
+        shape: "anthropic",
+      },
+      { prefixes: ["gpt-", "grok-", "muse-"], shape: "responses" },
+      { prefixes: ["gemini-"], shape: "gemini" },
+    ],
     color: "#171717",
     icon: "opencode",
   },
   {
     // The same API as `anthropic`, reached with a Claude subscription (Pro/Max)
-    // sign-in instead of a key. One row per way to pay — a user with both a key
+    // sign-in instead of a key. One row per way to pay: a user with both a key
     // and a plan always knows which quota a run spends.
     id: "claude",
     name: "Claude",
     shape: "anthropic",
     baseUrl: "https://api.anthropic.com",
-    models: ["claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001"],
     auth: "oauth",
     paired: true,
     color: "#D97757",
@@ -293,7 +233,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "ChatGPT",
     shape: "responses",
     baseUrl: "https://chatgpt.com/backend-api/codex",
-    models: [],
     auth: "oauth",
     paired: true,
     sessionHeader: "session-id",
@@ -304,12 +243,11 @@ export const PRESETS: ProviderPreset[] = [
   {
     // The same coding endpoint as `kimi`, reached with a subscription sign-in
     // instead of a key. Kimi bills the two separately, so they stay separate
-    // rows — a user with both always knows which quota a run spends.
+    // rows: a user with both always knows which quota a run spends.
     id: "kimi-plan",
     name: "Kimi Coding",
     shape: "anthropic",
     baseUrl: "https://api.kimi.ai/coding",
-    models: ["k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"],
     auth: "oauth",
     paired: true,
     color: "#0F172A",
@@ -323,7 +261,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Grok",
     shape: "openai",
     baseUrl: "https://api.x.ai/v1",
-    models: ["grok-4.6", "grok-4.5"],
     auth: "oauth",
     paired: true,
     color: "#000000",
@@ -331,30 +268,24 @@ export const PRESETS: ProviderPreset[] = [
   },
   {
     // Muse, reached with the Meta subscription. Two hops: an identity token
-    // from the device flow, then a Model API key minted from it — see
-    // the Meta flow in @providerkit/core/auth. Responses shape, but the published one, not codex's.
+    // from the device flow, then a Model API key minted from it. See the Meta
+    // flow in @providerkit/core/auth. Responses shape, published format.
     id: "meta",
     name: "Meta Muse",
     shape: "responses",
     baseUrl: "https://api.meta.ai/v1",
-    models: ["muse-spark-1.3", "muse-spark-1.3-contributor", "muse-spark-1.2"],
     auth: "oauth",
     color: "#0064E0",
     icon: "meta",
   },
   {
     // Copilot, reached with the GitHub subscription. Two hops to a credential
-    // and a base URL the account's own plan names — see the Copilot flow in @providerkit/core/auth. The
-    // model list is live (`GET /models`), filtered to what the account can
-    // actually serve (see models.ts) — so these are only the cold start, and
-    // every one must be servable over chat completions: the GPT models that
-    // only answer on the Responses API are reachable by free text, never
-    // advertised here.
+    // and a base URL the account's own plan names. The model list is live
+    // (`GET /models`), filtered to what the account can actually serve.
     id: "github-copilot",
     name: "GitHub Copilot",
     shape: "openai",
     baseUrl: "https://api.individual.githubcopilot.com",
-    models: ["gpt-5.5", "gpt-5.4-mini", "gpt-5.3-codex", "claude-sonnet-5", "claude-opus-4.8"],
     auth: "oauth",
     headers: (turn) => copilotHeaders(appName(), turn),
     color: "#24292F",
@@ -365,7 +296,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Anthropic",
     shape: "anthropic",
     baseUrl: "https://api.anthropic.com",
-    models: ["claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001"],
     apiKeyUrl: "https://console.anthropic.com/settings/keys",
     paired: true,
     color: "#D97757",
@@ -376,7 +306,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "OpenAI",
     shape: "openai",
     baseUrl: "https://api.openai.com/v1",
-    models: ["gpt-5", "gpt-5-mini", "gpt-4o"],
     apiKeyUrl: "https://platform.openai.com/api-keys",
     paired: true,
     color: "#000000",
@@ -385,12 +314,10 @@ export const PRESETS: ProviderPreset[] = [
   {
     id: "kimi",
     // Moonshot AI issues the key, but the endpoint is Kimi's coding plan, not
-    // Moonshot's general API — naming the company here would advertise the
-    // wrong one. The key console is a click away on `apiKeyUrl`.
+    // Moonshot's general API. The key console is a click away on `apiKeyUrl`.
     name: "Kimi Coding",
     shape: "anthropic",
     baseUrl: "https://api.kimi.ai/coding",
-    models: ["k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"],
     apiKeyUrl: "https://platform.moonshot.ai/console/api-keys",
     paired: true,
     color: "#0F172A",
@@ -401,9 +328,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Z.ai Coding",
     shape: "anthropic",
     baseUrl: "https://api.z.ai/api/anthropic",
-    // GLM-5.3 is the current flagship, 5.3-flash its cheaper native-multimodal
-    // sibling (both fully available on the coding plan); 5.2 stays as fallback.
-    models: ["glm-5.3", "glm-5.3-flash", "glm-5.2"],
     apiKeyUrl: "https://z.ai/manage-apikey/apikey-list",
     explicitNone: true,
     color: "#3B5BFD",
@@ -414,7 +338,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Qwen",
     shape: "anthropic",
     baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
-    models: ["qwen3.8-max", "qwen3.6-flash"],
     apiKeyUrl: "https://bailian.console.aliyun.com/",
     color: "#615CED",
     icon: "qwen",
@@ -424,14 +347,10 @@ export const PRESETS: ProviderPreset[] = [
     name: "DeepSeek",
     shape: "openai",
     baseUrl: "https://api.deepseek.com",
-    // The chat/reasoner aliases were retired 2026-07-24 (they 400 now; both
-    // resolved to v4-flash). Thinking is a request-level mode on the flash
-    // model, not an id of its own.
-    models: ["deepseek-v4-flash", "deepseek-v4-pro"],
     apiKeyUrl: "https://platform.deepseek.com/api_keys",
     color: "#4D6BFE",
     icon: "deepseek",
-    // Text-only API — a screenshot (image_url) in the body is a hard 400.
+    // Text-only API: a screenshot (image_url) in the body is a hard 400.
     supportsImages: false,
     effortDialect: "deepseek",
   },
@@ -440,14 +359,9 @@ export const PRESETS: ProviderPreset[] = [
     name: "Gemini",
     // Native Generative Language REST, NOT the OpenAI-compatible shim: only
     // the native endpoint carries thought signatures, and dropping them
-    // spins the run on textless, call-less turns (see gemini.ts). pi and the
-    // opencode CLI both go native for the same reason.
+    // spins the run on textless, call-less turns (see gemini.ts).
     shape: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    // The 2.x shelf is being retired (2.5-flash-lite already 404s, naming
-    // 3.5-flash-lite as its replacement) — the fallback leads with the 3.x
-    // ids Google and OpenCode's own docs both name now.
-    models: ["gemini-3.5-flash", "gemini-3.5-flash-lite"],
     apiKeyUrl: "https://aistudio.google.com/apikey",
     color: "#1E88E5",
     icon: "gemini",
@@ -457,14 +371,12 @@ export const PRESETS: ProviderPreset[] = [
     name: "OpenRouter",
     shape: "openai",
     baseUrl: "https://openrouter.ai/api/v1",
-    models: [],
     apiKeyUrl: "https://openrouter.ai/settings/keys",
     // Signing in mints a key on the same account, billed from the same
-    // credits — a shortcut past the console, not a second way to pay, so it
-    // stays one row. See the OpenRouter flow in @providerkit/core/auth.
+    // credits, so it stays one row. See the OpenRouter flow in @providerkit/core/auth.
     signIn: "key",
     effortDialect: "openrouter",
-    // App attribution for OpenRouter's rankings — public, not secret. Rides
+    // App attribution for OpenRouter's rankings (public, not secret). Rides
     // every chat turn and the model listing alike.
     headers: () => ({
       "HTTP-Referer": "https://tabrunner.app",
@@ -474,40 +386,22 @@ export const PRESETS: ProviderPreset[] = [
     icon: "openrouter",
   },
   {
-    // The same key as `opencode`, on OpenCode's cheaper catalog — a different
-    // endpoint and a different shelf, not a different way to pay, so it keeps
-    // its own row rather than a `paired` qualifier. No free tier here; the ids
-    // are OpenCode's own Go docs. `ox-alpha` was GLM-5.3-flash's anonymous
-    // test name and is retired — it 404s, so it is not listed.
+    // The same key as `opencode`, on OpenCode's cheaper catalog. No free tier here.
     id: "opencode-go",
     name: "OpenCode Go",
     shape: "openai",
     baseUrl: "https://opencode.ai/zen/go/v1",
-    models: [
-      "mimo-v2.6-flash",
-      "muse-spark-1.3-contributor",
-      "glm-5.3",
-      "kimi-k2.6",
-      "qwen3.8-max",
-      "mimo-v2.5",
-    ],
     apiKeyUrl: "https://opencode.ai/auth",
     sessionHeader: "x-opencode-session",
-    // Per OpenCode's Go docs, with pi's correction: pi reroutes minimax-m2.7
-    // and qwen3.5/3.6-plus to chat completions (their Go endpoints want Bearer
-    // on /chat/completions despite what models.dev claims), so only the ids
-    // below ride /messages and /responses.
-    modelRoutes: {
-      responses: [
-        "grok-4.7",
-        "grok-4.6",
-        "gpt-6-luna",
-        "gpt-5.6-luna",
-        "muse-spark-1.3-contributor",
-        "muse-spark-1.2-contributor",
-      ],
-      anthropic: ["minimax-m3", "minimax-m2.5", "qwen3.8-max", "qwen3.7-max", "qwen3.7-plus"],
-    },
+    // OpenCode Go routes minimax- and qwen* to Anthropic Messages (except
+    // minimax-m2.7 and qwen3.5/3.6-plus, which stay on chat completions) and
+    // gpt-/grok-/muse-spark- to Responses (except grok-4.5, which stays on
+    // chat completions). First matching prefix rule wins.
+    modelRoutes: [
+      { prefixes: ["minimax-m2.7", "qwen3.5-plus", "qwen3.6-plus", "grok-4.5"], shape: "openai" },
+      { prefixes: ["minimax-", "qwen"], shape: "anthropic" },
+      { prefixes: ["gpt-", "grok-", "muse-spark-"], shape: "responses" },
+    ],
     color: "#404040",
     icon: "opencode",
   },
@@ -516,7 +410,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Groq",
     shape: "openai",
     baseUrl: "https://api.groq.com/openai/v1",
-    models: ["llama-3.3-70b-versatile"],
     apiKeyUrl: "https://console.groq.com/keys",
     color: "#F55036",
     icon: "groq",
@@ -526,7 +419,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Mistral",
     shape: "openai",
     baseUrl: "https://api.mistral.ai/v1",
-    models: ["mistral-large-latest", "mistral-small-latest"],
     apiKeyUrl: "https://console.mistral.ai/api-keys/",
     color: "#FF7000",
     icon: "mistral",
@@ -536,7 +428,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "xAI",
     shape: "openai",
     baseUrl: "https://api.x.ai/v1",
-    models: ["grok-4.6", "grok-4.5"],
     apiKeyUrl: "https://console.x.ai/",
     paired: true,
     color: "#000000",
@@ -547,7 +438,6 @@ export const PRESETS: ProviderPreset[] = [
     name: "Ollama",
     shape: "openai",
     baseUrl: "http://localhost:11434/v1",
-    models: [],
     color: "#000000",
     icon: "ollama",
   },

@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { saveProvider, removeProvider } from "@/modules/providers/storage";
 import { defineItem } from "@/lib/storage";
-import { isExecutorCompatibleModel, jevEntryId, tokenBudgetForModel } from "../hosts";
+import {
+  isExecutorCompatibleModel,
+  jevEntryId,
+  listOpenCodeJevModels,
+  listOpenRouterExecutorModels,
+  tokenBudgetForModel,
+} from "../hosts";
 import {
   addJevSpend,
   isJevEntryReady,
@@ -167,5 +173,60 @@ describe("jev settings", () => {
     expect(jevEntryId({ host: "openrouter", model: "baseten/elephant-1:free" })).toBe(
       "openrouter/baseten/elephant-1:free",
     );
+  });
+
+  it("lists OpenCode Jev models live, sorts free first, and never falls back to hardcoded ids", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: [
+            { id: "gpt-5.5" },
+            { id: "jev-2.0" },
+            { id: "jev-2.0-free", name: "Jev 2.0 Free" },
+          ],
+        }),
+      ),
+    );
+    const models = await listOpenCodeJevModels();
+    expect(models.map((m) => m.id)).toEqual(["jev-2.0-free", "jev-2.0"]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 503 })),
+    );
+    await expect(listOpenCodeJevModels()).rejects.toThrow(/503/);
+  });
+
+  it("lists OpenRouter decision models live without a static fallback on failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: [
+            {
+              id: "vendor/paid-decide",
+              name: "Paid Decide",
+              architecture: { input_modalities: ["text"], output_modalities: ["decisions"] },
+              pricing: { prompt: "0.000001", completion: "0" },
+            },
+            {
+              id: "vendor/free-decide:free",
+              name: "Free Decide",
+              architecture: { input_modalities: ["text"], output_modalities: ["decisions"] },
+              pricing: { prompt: "0", completion: "0" },
+            },
+          ],
+        }),
+      ),
+    );
+    const models = await listOpenRouterExecutorModels();
+    expect(models.map((m) => m.id)).toEqual(["vendor/free-decide:free", "vendor/paid-decide"]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 500 })),
+    );
+    await expect(listOpenRouterExecutorModels()).rejects.toThrow();
   });
 });

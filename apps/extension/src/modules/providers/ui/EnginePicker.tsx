@@ -16,7 +16,7 @@ import {
   pickLatestModel,
   readModelsCache,
 } from "../models";
-import { PRESETS, providerDisplayName } from "../presets";
+import { providerDisplayName } from "../presets";
 import { isChatProviderSupported } from "../status";
 import { usesZenFreeAccess } from "../zen";
 import { supportsUsage } from "../usage";
@@ -233,12 +233,16 @@ function ModelList({
 }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState("");
-  const preset = PRESETS.find((pr) => pr.id === provider.id);
-  const requiresList = provider.id === "chatgpt" || usesZenFreeAccess(provider);
-  // Account-only and public-free access never inherit an unverified preset shelf.
-  const listed: ModelInfo[] =
-    models.length > 0 || requiresList ? models : (preset?.models.map((id) => ({ id })) ?? []);
-  const autoTarget = pickLatestModel(models) ?? listed[0];
+  const [manualDraft, setManualDraft] = useState<{
+    saved: string | undefined;
+    value: string;
+  }>({ saved: provider.model, value: provider.model ?? "" });
+  const manualModel =
+    manualDraft.saved === provider.model ? manualDraft.value : (provider.model ?? "");
+  const requiresList =
+    provider.id === "chatgpt" || provider.id === "antigravity" || usesZenFreeAccess(provider);
+  const listed: ModelInfo[] = models;
+  const autoTarget = pickLatestModel(listed);
 
   if (listed.length === 0) {
     if (loading) {
@@ -260,48 +264,65 @@ function ModelList({
         </div>
       );
     }
-    // No list route and no preset data (custom endpoints, a dead listing) → free text.
+    // Endpoint has no model list or failed to load: let the user retry or type an id.
     return (
-      <TextField
-        size="sm"
-        aria-label={t("modelPicker.model")}
-        title={error ? t("modelPicker.noModelListHint") : undefined}
-        className="mt-0.5"
-        value={provider.model ?? ""}
-        onChange={(e) => onPick(e.target.value || undefined)}
-        placeholder={t("modelPicker.freeTextPlaceholder")}
-      />
+      <form
+        className="flex flex-col gap-2 px-1 py-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onPick(manualModel.trim() || undefined);
+        }}
+      >
+        <p
+          role={error ? "alert" : "status"}
+          className="px-1 text-xs text-neutral-600 dark:text-neutral-300"
+        >
+          {t(error ? "modelPicker.noModelListHint" : "enginePicker.listEmpty")}
+        </p>
+        <div className="flex items-center gap-1.5">
+          <TextField
+            size="sm"
+            aria-label={t("modelPicker.model")}
+            className="min-w-0 flex-1"
+            value={manualModel}
+            onChange={(e) => setManualDraft({ saved: provider.model, value: e.target.value })}
+            placeholder={t("modelPicker.freeTextPlaceholder")}
+          />
+          <Button type="submit" variant="outline" size="sm" className="shrink-0">
+            {t("modelPicker.useModel")}
+          </Button>
+        </div>
+        <Button type="button" variant="ghost" size="sm" className="self-start" onClick={onRetry}>
+          {t("enginePicker.refreshModels")}
+        </Button>
+      </form>
     );
   }
 
   const { shown, hidden, matched } = narrowModels(listed, filter);
-  const canRefresh =
-    !preset?.staticModels && (provider.id === "chatgpt" || provider.shape !== "responses");
 
   return (
     <>
-      {canRefresh && (
-        <div className="mb-1 flex items-center justify-between gap-2 px-1.5">
-          {requiresList && (
-            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-              {t(
-                provider.id === "chatgpt"
-                  ? "enginePicker.accountModels"
-                  : "enginePicker.freeModels",
-              )}
-            </p>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto shrink-0"
-            disabled={loading}
-            onClick={onRetry}
-          >
-            {t(loading ? "enginePicker.refreshingModels" : "enginePicker.refreshModels")}
-          </Button>
-        </div>
-      )}
+      <div className="mb-1 flex items-center justify-between gap-2 px-1.5">
+        {requiresList && (
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            {t(
+              usesZenFreeAccess(provider)
+                ? "enginePicker.freeModels"
+                : "enginePicker.accountModels",
+            )}
+          </p>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto shrink-0"
+          disabled={loading}
+          onClick={onRetry}
+        >
+          {t(loading ? "enginePicker.refreshingModels" : "enginePicker.refreshModels")}
+        </Button>
+      </div>
       {listed.length > FILTER_THRESHOLD && (
         <TextField
           size="sm"
