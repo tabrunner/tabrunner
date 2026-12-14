@@ -28,7 +28,7 @@ import {
   watchActiveConversation,
   watchConversations,
 } from "../conversations";
-import { closingSummary } from "../transcript";
+import { assistantReply } from "../transcript";
 import { toolVerbKey } from "./tool-labels";
 import type { PastedText } from "./paste-collapse";
 import { isRestrictedUrl } from "@/modules/browser";
@@ -278,8 +278,6 @@ let unwatchActive: (() => void) | null = null;
  *  to idle, slot releasing, the redirected message painted but not yet
  *  stored — the exact rows a racing refetch would wipe. */
 let sending = false;
-/** Did this run stream any prose? Governs done-summary dedup, never its display. */
-let sawAssistantText = false;
 /** The user flipped the run mode already — the stored read must not land on
  *  top of a choice made while it was still in flight. */
 let runModeTouched = false;
@@ -333,10 +331,6 @@ export function retryTargetFrom(
     ...(url ? { url } : {}),
   };
 }
-
-// The dedup helper lives in the background-safe transcript writer — both the
-// panel and the bridge close runs the same way.
-export { closingSummary };
 
 /**
  * Screenshots the panel is still holding. Storage strips them outright
@@ -477,12 +471,23 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     set({ reasoningText: "", reasoningStartedAt: null });
   };
 
+  let lastAssistantId: string | undefined;
+  const showReply = (text?: string) => {
+    if (!text) return;
+    const messages = get().messages;
+    const previous = lastAssistantId
+      ? messages.findLast((m) => m.id === lastAssistantId)
+      : undefined;
+    const reply = assistantReply(previous, text);
+    if (!reply) return;
+    if (previous?.id === reply.id) {
+      set({ messages: messages.map((m) => (m.id === reply.id ? reply : m)) });
+    } else pushDisplay(reply);
+    lastAssistantId = reply.id;
+  };
+
   const flushStreaming = () => {
-    const text = get().streamingText.trim();
-    if (text) {
-      sawAssistantText = true;
-      pushDisplay(makeMsg("assistant", text));
-    }
+    showReply(get().streamingText);
     set({ streamingText: "" });
   };
 
@@ -576,7 +581,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     runId: string = crypto.randomUUID(),
     questionRunId?: string,
   ) => {
-    sawAssistantText = false;
+    lastAssistantId = undefined;
     set({
       activeRunId: runId,
       status: "running",
@@ -806,6 +811,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       case "step": {
         flushReasoning();
         flushStreaming();
+        if (event.tool !== "retry" && event.tool !== "done") lastAssistantId = undefined;
         const settled: Partial<Message> = {
           content: event.summary,
           ok: event.ok,
@@ -830,6 +836,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       case "plan": {
         flushReasoning();
         flushStreaming();
+        lastAssistantId = undefined;
         const plan = { steps: event.steps, current: event.current, confirm: event.confirm };
         // An adopted panel refetched the transcript before it ever adopted, so
         // the card is on screen while planMsgId is still null — rewrite THAT
@@ -866,6 +873,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       case "injected":
         // The loop consumed a queued message at a tool boundary — the pending
         // line becomes a real transcript entry in the order the model saw it.
+        flushReasoning();
+        flushStreaming();
+        lastAssistantId = undefined;
         set({ queued: get().queued.filter((q) => q.id !== event.id) });
         pushDisplay(makeMsg("user", event.text));
         break;
@@ -1040,13 +1050,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         if (event.stopped === true && get().status !== "error") {
           pushDisplay(makeMsg("step", i18n.t("chat.runStopped")));
         }
-        // After the flush above, the newest assistant message — if any — is the
-        // prose this very run streamed, so it is the only dedup target.
-        const lastProse = [...get().messages]
-          .reverse()
-          .find((m) => m.role === "assistant")?.content;
-        const closing = closingSummary(sawAssistantText, lastProse, event.summary);
-        if (closing) pushDisplay(makeMsg("assistant", closing));
+        showReply(event.summary);
         recallQueue();
         set({ runStopped: event.stopped === true });
         settleRun("idle");
@@ -1114,7 +1118,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // THIS run's totals seconds before the first stamped event arrived, and
       // an unconditional reset throws them away, leaving the band reading zero
       // until the next usage tick. `usageFromLiveRun` tells the two apart.
-      sawAssistantText = false;
+      lastAssistantId = undefined;
       set({
         status: "running",
         activeRunId: live.id,

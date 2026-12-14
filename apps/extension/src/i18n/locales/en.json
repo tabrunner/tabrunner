@@ -1144,7 +1144,7 @@
     "taskComplete": "Finished, but it didn't say what it found. Ask what happened and it'll read back its own steps.",
     "doneLostSummary": "You reached the output limit and the final summary arrived empty. Resume directly, without an apology or recap, and do not call more tools before `done`. The full analysis is already in this conversation as your earlier message. Call `done` and put that answer in the summary. If it is long, split it into smaller pieces so it is not cut off again.",
     "stepBudgetExhausted": "The task reached its step limit before finishing. This is a safety limit, not a crash. Send the task again to continue, or ask for a smaller task.",
-    "retrying": "Connection problem. Retrying ({{attempt}}/{{max}}).",
+    "retrying": "Retry {{attempt}}/{{max}}",
     "capturedElements_one": "Read {{count}} element",
     "capturedElements_other": "Read {{count}} elements",
     "clicked": "Clicked",

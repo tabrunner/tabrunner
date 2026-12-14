@@ -1144,7 +1144,7 @@
     "taskComplete": "Terminó, pero no dijo qué encontró. Pregúntale qué pasó y releerá sus propios pasos.",
     "doneLostSummary": "Has alcanzado el límite de salida y el resumen final ha llegado vacío. Retoma directamente, sin disculpas ni recapitulaciones, y no llames a más herramientas antes de `done`. El análisis completo ya está en esta conversación como tu mensaje anterior. Llama a `done` y pon esa respuesta en el resumen. Si es larga, divídela en partes más pequeñas para que no se corte de nuevo.",
     "stepBudgetExhausted": "La tarea ha alcanzado su límite de pasos antes de terminar. Es un límite de seguridad, no un fallo. Envía la tarea de nuevo para continuar o pide una tarea más pequeña.",
-    "retrying": "Problema de conexión. Reintentando ({{attempt}}/{{max}}).",
+    "retrying": "Reintento {{attempt}}/{{max}}",
     "capturedElements_one": "Leyó {{count}} elemento",
     "capturedElements_other": "Leyó {{count}} elementos",
     "clicked": "Hizo clic",

@@ -218,6 +218,68 @@ describe("runAgentLoop stream retries", () => {
     expect(summaries).toEqual(["ok"]);
   });
 
+  it("confirms a complete text answer after two failed connections without generating the list again", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const list = "1. first.example\n2. second.example";
+    let calls = 0;
+    let nudge = "";
+    const provider: ChatProvider = {
+      async *stream(messages) {
+        calls++;
+        if (calls === 1) yield { type: "text", text: list };
+        else if (calls < 4) throw new ProviderError("offline", 0, "network");
+        else {
+          nudge = messages.at(-1)?.content ?? "";
+          yield { type: "tool_use", id: "end", name: "done", args: { summary: "" } };
+        }
+        yield { type: "done" };
+      },
+    };
+    const tokens: string[] = [];
+    const steps: string[] = [];
+    const onDone = vi.fn();
+    await runAgentLoop({
+      provider,
+      driver,
+      task: "List the domains",
+      signal: new AbortController().signal,
+      callbacks: {
+        onToken: (text) => tokens.push(text),
+        onStepStart: (tool) => steps.push(tool),
+        onStep: (step) => steps.push(step.tool),
+        onDone,
+      },
+    });
+    expect(nudge).toContain('{"summary":""}');
+    expect(tokens).toEqual([list]);
+    expect(steps).toEqual(["retry", "retry"]);
+    expect(onDone).toHaveBeenCalledExactlyOnceWith(list);
+  });
+
+  it.each(["text", "tool_use"] as const)("never replays a stream after %s", async (type) => {
+    let attempts = 0;
+    const provider: ChatProvider = {
+      async *stream() {
+        attempts++;
+        if (type === "text") yield { type, text: "Partial answer" };
+        else yield { type, id: "x", name: "snapshot", args: {} };
+        throw new ProviderError("stream cut", 0, "network");
+      },
+    };
+    const onError = vi.fn();
+    const onStepStart = vi.fn();
+    await runAgentLoop({
+      provider,
+      driver,
+      task: "Read the page",
+      signal: new AbortController().signal,
+      callbacks: { onError, onStepStart },
+    });
+    expect(attempts).toBe(1);
+    expect(onStepStart).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
   it("keeps the standard budget for the ordinary retryables", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     let attempts = 0;

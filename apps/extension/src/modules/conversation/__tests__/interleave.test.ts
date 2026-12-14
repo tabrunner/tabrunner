@@ -92,6 +92,35 @@ beforeEach(() => {
 });
 
 describe("a run reads in the order it happened", () => {
+  it("keeps one answer in the panel and history when a retry changes the list introduction", async () => {
+    const list = "1. first.example\n2. second.example\n3. third.example";
+    const answer = `Aqui está a lista dos domínios:\n\n${list}`;
+    const events: Event[] = [
+      { type: "token", text: "Encontrei estes domínios:\n" },
+      { type: "token", text: list },
+      { type: "step", tool: "retry", summary: "1/5" },
+      { type: "step", tool: "retry", summary: "2/5" },
+      { type: "reasoning", text: "check the list" },
+      { type: "done", summary: answer },
+    ];
+    const panel = useConversationStore.getState();
+    panel.connect();
+    await panel.sendTask("Liste os domínios");
+    const writer = new TranscriptWriter("retried-list");
+    for (const event of events) {
+      port.fireMessage(event);
+      writer.apply(event);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const live = useConversationStore.getState().messages;
+    panel.disconnect();
+    for (const messages of [live, await getMessages("retried-list")]) {
+      expect(messages.filter((m) => m.role === "assistant").map((m) => m.content)).toEqual([
+        answer,
+      ]);
+    }
+  });
+
   it("puts each prose segment where it was said — panel side", async () => {
     const s = useConversationStore.getState();
     s.connect();

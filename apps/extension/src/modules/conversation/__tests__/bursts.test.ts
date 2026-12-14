@@ -54,6 +54,20 @@ describe("groupBursts", () => {
     expect(burst.startedAt).toBe(1100);
   });
 
+  it("shows just the latest retry, separate from real actions and the final answer", () => {
+    const first = msg("step", 1000, { tool: "retry", content: "Retry 1/5" });
+    const second = msg("step", 1100, { tool: "retry", content: "Retry 2/5", detail: "offline" });
+    const click = msg("step", 1200, { tool: "click" });
+    const answer = msg("assistant", 1400);
+    expect(
+      groupBursts([first, second, click, msg("step", 1300, { tool: "done", ok: true }), answer]),
+    ).toEqual([
+      { kind: "message", msg: { ...second, id: first.id } },
+      { kind: "message", msg: click },
+      { kind: "message", msg: answer },
+    ]);
+  });
+
   it("splits bursts on plans and other messages", () => {
     const items = groupBursts([
       msg("reasoning", 1000, { elapsed: 100 }),

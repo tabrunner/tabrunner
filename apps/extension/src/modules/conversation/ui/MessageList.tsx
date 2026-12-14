@@ -194,7 +194,7 @@ const StepRow = memo(function StepRow({ msg }: { msg: Message }) {
   const line = (
     <>
       <StepIcon live={msg.live} ok={msg.ok} />
-      {label && (
+      {label && msg.tool !== "retry" && (
         // The verb holds its line and the hint's truncate does the yielding —
         // with both free to shrink, a long hint wrapped the label WHILE the
         // hint ellipsized ("Executando / JavaScript  o conteúdo do iframe…"),
