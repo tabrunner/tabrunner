@@ -28,21 +28,31 @@ function sameText(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/**
- * The done summary is the run's closing word — the user must never be left
- * without one. Dropping it whenever ANY prose streamed (the old gate) made
- * runs end silent the moment the model spent a one-liner mid-way; only a
- * verbatim repeat of prose already shown adds nothing.
- */
-export function closingSummary(
-  sawProse: boolean,
-  lastProse: string | undefined,
-  summary: string | undefined,
-): string | null {
-  const text = summary?.trim();
-  if (!text) return null;
-  if (sawProse && lastProse !== undefined && sameText(lastProse, text)) return null;
-  return text;
+/** A model nudged to call done often rewrites just the lead-in. Only match
+ * whole lists, not a shared prefix, a correction or a list with a footnote. */
+function listItems(text: string): string | undefined {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const marker = /^(?:\d+[.)]|[-*+])\s+/;
+  const lead = lines[0];
+  if (lead && !marker.test(lead) && /:(?:\*\*)?$/.test(lead)) lines.shift();
+  if (lines.length < 2 || !lines.every((line) => marker.test(line))) return;
+  return lines.join("\n");
+}
+
+/** Streamed prose and the final summary can be two versions of one answer.
+ * Keep its id when updating it so both the panel and storage replace it. */
+export function assistantReply(previous: Message | undefined, text?: string): Message | undefined {
+  const content = text?.trim();
+  if (!content) return;
+  if (previous) {
+    if (sameText(previous.content, content)) return;
+    const items = listItems(content);
+    if (items && items === listItems(previous.content)) return { ...previous, content };
+  }
+  return makeMsg("assistant", content);
 }
 
 /**
@@ -58,9 +68,7 @@ export class TranscriptWriter {
   private streamingText = "";
   private reasoningText = "";
   private reasoningStartedAt: number | null = null;
-  private sawAssistantText = false;
-  /** The newest assistant message persisted — the done summary's dedup target. */
-  private lastAssistant: string | null = null;
+  private lastAssistant?: Message;
   /** The plan card, remembered so updates rewrite it instead of stacking copies. */
   private planMsg: Message | null = null;
   /** The run's real steps, so an interrupted run can still leave a progress note. */
@@ -178,13 +186,16 @@ export class TranscriptWriter {
     this.reasoningStartedAt = null;
   }
 
+  private writeReply(text: string): void {
+    const reply = assistantReply(this.lastAssistant, text);
+    if (!reply) return;
+    if (reply.id === this.lastAssistant?.id) this.replace(reply);
+    else this.append(reply);
+    this.lastAssistant = reply;
+  }
+
   private flushStreaming(): void {
-    const text = this.streamingText.trim();
-    if (text) {
-      this.sawAssistantText = true;
-      this.lastAssistant = text;
-      this.append(makeMsg("assistant", text));
-    }
+    this.writeReply(this.streamingText);
     this.streamingText = "";
   }
 
@@ -217,6 +228,7 @@ export class TranscriptWriter {
       case "step": {
         this.flushReasoning();
         this.flushStreaming();
+        if (event.tool !== "retry" && event.tool !== "done") this.lastAssistant = undefined;
         this.append(
           makeMsg("step", event.summary, {
             tool: event.tool,
@@ -262,6 +274,7 @@ export class TranscriptWriter {
       case "plan": {
         this.flushReasoning();
         this.flushStreaming();
+        this.lastAssistant = undefined;
         const plan = { steps: event.steps, current: event.current, confirm: event.confirm };
         if (this.planMsg) {
           // Rewritten in place — a new copy on every completed step would bury the card.
@@ -276,6 +289,9 @@ export class TranscriptWriter {
 
       case "injected":
         // The loop consumed a queued message — it becomes a real transcript entry.
+        this.flushReasoning();
+        this.flushStreaming();
+        this.lastAssistant = undefined;
         this.append(makeMsg("user", event.text));
         break;
 
@@ -330,15 +346,9 @@ export class TranscriptWriter {
         if (event.stopped === true && !this.summaryRecorded) {
           this.append(makeMsg("step", i18n.t("chat.runStopped")));
         }
-        const closing = closingSummary(
-          this.sawAssistantText,
-          this.lastAssistant ?? undefined,
-          event.summary,
-        );
-        if (closing) {
-          this.lastAssistant = closing;
-          this.append(makeMsg("assistant", closing));
-        } else if (!event.summary?.trim() && !event.question) {
+        if (event.summary?.trim()) {
+          this.writeReply(event.summary);
+        } else if (!event.question) {
           // A stop ends the run as silently as a crash: the loop unwinds with a
           // summary-less done (a question carries its own card; every other end
           // carries a summary). The same note, so "continue" — or a redirect

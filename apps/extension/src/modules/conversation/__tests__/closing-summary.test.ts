@@ -1,23 +1,35 @@
 import { describe, it, expect } from "vitest";
-import { closingSummary } from "../ui/store";
+import { assistantReply } from "../transcript";
 
-describe("closingSummary", () => {
-  it("shows the summary when the run streamed no prose", () => {
-    expect(closingSummary(false, undefined, "Found 3 flights")).toBe("Found 3 flights");
+describe("assistantReply", () => {
+  it("shows the summary even after mid-run prose", () => {
+    const progress = assistantReply(undefined, "Searching now");
+    const answer = assistantReply(progress, "Found 3 flights");
+    expect(progress?.content).toBe("Searching now");
+    expect(answer?.content).toBe("Found 3 flights");
+    expect(answer?.id).not.toBe(progress?.id);
   });
 
-  it("still shows it after mid-run prose — a one-liner must not swallow the answer", () => {
-    expect(closingSummary(true, "Searching now", "Found 3 flights")).toBe("Found 3 flights");
+  it("skips a repeat despite case, whitespace or trailing punctuation", () => {
+    const answer = assistantReply(undefined, "Found 3 flights.");
+    expect(assistantReply(answer, "found  3 flights")).toBeUndefined();
+    expect(assistantReply(answer, "found 3 flights! ")).toBeUndefined();
   });
 
-  it("drops a verbatim repeat of the streamed prose, blind to case, whitespace, trailing punctuation", () => {
-    expect(closingSummary(true, "Found 3 flights.", "found  3 flights")).toBeNull();
-    expect(closingSummary(true, "Found 3 flights! ", "found 3 flights")).toBeNull();
+  it("trims the summary and skips blank or missing text", () => {
+    expect(assistantReply(undefined, "  Found 3 flights  ")?.content).toBe("Found 3 flights");
+    expect(assistantReply(undefined)).toBeUndefined();
+    expect(assistantReply(undefined, "   ")).toBeUndefined();
   });
 
-  it("trims the summary and drops it when blank or missing", () => {
-    expect(closingSummary(false, undefined, "  Found 3 flights  ")).toBe("Found 3 flights");
-    expect(closingSummary(false, undefined, undefined)).toBeNull();
-    expect(closingSummary(false, undefined, "   ")).toBeNull();
+  it("updates only the same complete list, not a correction, extra item or note", () => {
+    const draft = assistantReply(undefined, "- A\n- B");
+    const final = assistantReply(draft, "Results:\n\n- A\n- B");
+    expect(final?.id).toBe(draft?.id);
+    for (const content of ["- A\n- C", "- A\n- B\n- C", "- A\n- B\nCheck B first."]) {
+      const next = assistantReply(draft, content);
+      expect(next?.content).toBe(content);
+      expect(next?.id).not.toBe(draft?.id);
+    }
   });
 });
