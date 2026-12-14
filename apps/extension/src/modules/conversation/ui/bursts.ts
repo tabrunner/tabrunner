@@ -62,7 +62,17 @@ export function groupBursts(messages: Message[], running = false): RenderItem[] 
   };
 
   for (const m of messages) {
-    if (burstable(m)) run.push(m);
+    // Older runs stored a successful done call as well as the answer itself.
+    if (m.role === "step" && m.tool === "done" && m.ok) continue;
+    // Retries update one status, not the count of browser actions. Keep the
+    // first row's key so an open error detail stays open as the count changes.
+    if (m.role === "step" && m.tool === "retry") {
+      flush(m.timestamp);
+      const last = out.at(-1);
+      if (last?.kind === "message" && last.msg.tool === "retry") {
+        last.msg = { ...m, id: last.msg.id };
+      } else out.push({ kind: "message", msg: m });
+    } else if (burstable(m)) run.push(m);
     else {
       flush(m.timestamp);
       out.push({ kind: "message", msg: m });

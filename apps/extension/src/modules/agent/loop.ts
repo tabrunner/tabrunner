@@ -78,7 +78,7 @@ const MAX_ATTACHED_IMAGES = 2;
 const MAX_EMPTY_TURNS = 3;
 
 const TEXT_ONLY_NUDGE =
-  "Respond with a tool call, not plain text. If you just asked the user a question, call `ask_user` with that same question now. Written-out questions do not pause the run, so the user never got to answer. Otherwise make progress on the task: call snapshot if you need to see the page, or `done` if the task is complete.";
+  'Call a tool now, without more prose. If your last message was the complete answer, call `done` with {"summary":""} to use it as written. Do not repeat it. If you asked a question, call `ask_user` with that question so the user can answer. Otherwise take the next step on the task.';
 
 const NEAR_END_NUDGE =
   "You are near the end of your working budget. If you can wrap up meaningfully now, call `done` with your best summary of what you accomplished. If you genuinely need more work and have a concrete plan to finish, call `ask_user` to ask the user whether to continue. Describe what you have done so far and offer specific choices (for example, keep digging vs stop). Only ask if continuing is meaningfully better than stopping here.";
@@ -456,6 +456,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   let batchPageChanged = false;
   let batchActed = false;
   let completedTurns = 0;
+  let pendingAnswer = "";
   let planRejected = false;
   let endedWithAsk: { question: string; choices?: string[] } | undefined;
   let lastInputTokens = 0;
@@ -580,7 +581,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           return { question, ...(choices ? { choices } : {}) };
         }
         if (def.name === "done") {
-          return (result.data as { summary?: string })?.summary?.trim() ?? "";
+          return (result.data as { summary?: string })?.summary?.trim() || pendingAnswer;
         }
 
         const landed = landedHost(toolCall, result);
@@ -631,6 +632,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           drainNotices,
           hasCompletedTurn: () => completedTurns > 0,
           onSteerAccepted: (id, text) => {
+            pendingAnswer = "";
             callbacks.onInjected?.(id, text);
             steeredSincePlan = true;
           },
@@ -856,8 +858,17 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
 
   const onLifecycle = async (event: LifecycleEvent) => {
     if (event.type === "model_end") {
-      if (!event.operationId.includes("/compaction/")) completedTurns += 1;
       const calls = event.turn.message.toolCalls ?? [];
+      const content = event.turn.message.content.trim();
+      const compacting = event.operationId.includes("/compaction/");
+      if (!compacting) completedTurns += 1;
+      // Only the immediate, tool-only done can confirm the answer from the nudge.
+      // A new answer, another action or truncated output must stand on its own.
+      if (!compacting && calls.length === 0 && event.turn.finishReason === "stop") {
+        pendingAnswer = content;
+      } else if (compacting || content || calls.length !== 1 || calls[0]?.name !== "done") {
+        pendingAnswer = "";
+      }
       let lastNonPlan: string | undefined;
       let lastPlan: string | undefined;
       for (let i = 0; i < calls.length; i++) {
@@ -870,7 +881,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       if (event.turn.finishReason === "length") {
         callbacks.onStep?.({ tool: "warn", summary: i18n.t("errors.outputLimit") });
       }
-      if (event.operationId.includes("/compaction/")) {
+      if (compacting) {
         callbacks.onStep?.({
           tool: "compact",
           summary: i18n.t("compact.folded", { count: 1 }),
@@ -879,7 +890,9 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       }
     } else if (event.type === "tool_start") {
       const { name, id } = event.request.call;
-      if (name !== "plan") callbacks.onStepStart?.(name, event.request.arguments);
+      // Plan and done already have their own events, not browser action rows.
+      if (name !== "plan" && name !== "done")
+        callbacks.onStepStart?.(name, event.request.arguments);
       await recorder?.beforeAction({ id, name, args: event.request.arguments });
     } else if (event.type === "tool_end") {
       const { name, id } = event.request.call;
@@ -891,7 +904,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           recorded.ok,
           recorded.data,
         );
-        if (name !== "plan") {
+        if (name !== "plan" && (name !== "done" || !recorded.ok)) {
           callbacks.onStep?.({
             tool: name,
             summary: recorded.ok

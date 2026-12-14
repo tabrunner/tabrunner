@@ -1144,7 +1144,7 @@
     "taskComplete": "Terminou, mas não disse o que encontrou. Pergunte o que aconteceu e ele relê os próprios passos.",
     "doneLostSummary": "Você atingiu o limite de saída e o resumo final chegou vazio. Retome direto, sem desculpas nem recapitulação, e não chame outras ferramentas antes de `done`. A análise completa já está nesta conversa como sua mensagem anterior. Chame `done` e coloque essa resposta no resumo. Se for longa, divida em partes menores para não ser cortada de novo.",
     "stepBudgetExhausted": "A tarefa atingiu o limite de passos antes de terminar. É um limite de segurança, não uma falha. Envie a tarefa de novo para continuar ou peça uma tarefa menor.",
-    "retrying": "Problema de conexão. Tentando de novo ({{attempt}}/{{max}}).",
+    "retrying": "Nova tentativa ({{attempt}}/{{max}})",
     "capturedElements_one": "Leu {{count}} elemento",
     "capturedElements_other": "Leu {{count}} elementos",
     "clicked": "Clicou",
