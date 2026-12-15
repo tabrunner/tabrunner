@@ -27,6 +27,9 @@ import { ZoomableImage } from "@/components/ZoomableImage";
 import { useStoredItem } from "@/components/useStoredItem";
 import { skillsItem } from "@/modules/skills/store";
 
+/** The review card submits this form so pasted notes and keyboard sends use one path. */
+export const COMPOSER_ID = "chat-composer";
+
 interface Attachment {
   /** The "[Image #1]" token that stands in for this image inside the task text. */
   token: string;
@@ -77,6 +80,7 @@ export function ChatInput() {
   // A card about one action, not a plan: a typed note declines it instead of revising.
   const parkedAtAction = useConversationStore((s) => s.planApproval?.action !== undefined);
   const revisePlan = useConversationStore((s) => s.revisePlan);
+  const planAnswerPending = useConversationStore((s) => s.planAnswerPending);
   const queued = useConversationStore((s) => s.queued);
   const queueBusy = useQueueBusy();
   // Chrome forbids extensions on chrome:// and Web Store pages, so a run has
@@ -133,7 +137,7 @@ export function ChatInput() {
   // adjustment, like the plan card's — no effects ferrying keystrokes.
   const skills = useStoredItem(skillsItem);
   // Read on render so skill edits and language changes refresh an unchanged draft.
-  const slash = slashItems(text, skills);
+  const slash = planAnswerPending ? null : slashItems(text, skills);
   const slashKey = slash?.items.map((i) => i.key).join(" ") ?? "";
   const [slashState, setSlashState] = useState({ key: "", index: 0 });
   if (slashState.key !== slashKey) {
@@ -246,6 +250,7 @@ export function ChatInput() {
    * text-only, so pastes while running are explained, not swallowed.
    */
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (planAnswerPending) return;
     const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
     if (files.length > 0) {
       e.preventDefault();
@@ -345,6 +350,7 @@ export function ChatInput() {
   };
 
   const submit = (thisChatOnly = false) => {
+    if (planAnswerPending) return;
     // Collapse tokens expand to their full text before the message goes out —
     // the model never sees a "[Pasted 5 lines]" placeholder.
     const task = expandText(text, pastedTexts).trim();
@@ -362,7 +368,10 @@ export function ChatInput() {
       // queued line could ever land between. Text sends the plan back with the
       // note attached — approve/reject stay the card's one-click buttons.
       revisePlan(task);
-    } else if (steering) {
+      // Keep the draft and any collapsed pastes until this request is acknowledged.
+      return;
+    }
+    if (steering) {
       // Inserted between the next tool batches, never mid-stream.
       queueMessage(task);
     } else {
@@ -375,7 +384,7 @@ export function ChatInput() {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (planAnswerPending || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     // "?" on a pristine composer opens the help sheet instead of starting a
     // draft — the GitHub/Linear (and Claude Code) convention. A task that
     // genuinely starts with "?" types any other character first, or pastes.
@@ -481,7 +490,14 @@ export function ChatInput() {
   };
 
   return (
-    <div className="flex flex-col gap-2 border-t border-neutral-200 p-3 dark:border-neutral-800">
+    <form
+      id={COMPOSER_ID}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      className="flex flex-col gap-2 border-t border-neutral-200 p-3 dark:border-neutral-800"
+    >
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {attachments.map((a) => (
@@ -494,6 +510,7 @@ export function ChatInput() {
               />
               <button
                 type="button"
+                disabled={planAnswerPending}
                 onClick={() => removeAttachment(a.token)}
                 aria-label={t("chat.removeAttachment", { token: a.token })}
                 className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-neutral-800 text-xs text-white shadow hover:bg-neutral-900 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
@@ -552,7 +569,12 @@ export function ChatInput() {
           className="w-full"
           rows={2}
           autoFocus
-          aria-label={t("chat.inputAria")}
+          readOnly={planAnswerPending}
+          aria-label={
+            parkedAtPlan
+              ? t(parkedAtAction ? "chat.confirmPlaceholder" : "chat.planPlaceholder")
+              : t("chat.inputAria")
+          }
           aria-expanded={slashOpen}
           aria-controls={slashOpen ? "slash-menu" : undefined}
           aria-activedescendant={slashActive ? `slash-menu-item-${slashActive.key}` : undefined}
@@ -566,7 +588,7 @@ export function ChatInput() {
                   : t("chat.placeholder")
           }
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => !planAnswerPending && setText(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={(e) => void onPaste(e)}
           onFocus={onComposerFocus}
@@ -598,8 +620,8 @@ export function ChatInput() {
             <Button
               size="icon"
               className="ml-auto shrink-0"
-              onClick={() => submit()}
-              disabled={!text.trim()}
+              type="submit"
+              disabled={planAnswerPending || !text.trim()}
               title={
                 parkedAtPlan
                   ? t(parkedAtAction ? "chat.confirmSendTitle" : "chat.planSendTitle")
@@ -620,6 +642,6 @@ export function ChatInput() {
           )}
         </div>
       </div>
-    </div>
+    </form>
   );
 }

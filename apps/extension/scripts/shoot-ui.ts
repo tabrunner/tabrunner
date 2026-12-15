@@ -117,13 +117,15 @@ async function seedConversation() {
         msg({
           role: "plan",
           content: "",
+          title: "Add the invoice to the expense report",
+          completed: [0, 1, 2],
           steps: [
             "Open the inbox",
             "Find the latest invoice",
             "Open the expense report",
             "Attach it and fill the fields",
           ],
-          current: 1,
+          current: 3,
         }),
         msg({ role: "reasoning", content: "Checking which tab is in front…", elapsed: 4200 }),
         // The shape a run really has: what the model says between two calls
@@ -230,58 +232,65 @@ async function seedLongThread() {
   await page.close();
 }
 
-/**
- * The two decision cards, armed the way any window but the dispatching one
- * actually receives them — parked on the run board, no port event involved.
- * Opening the panel onto this board exercises the storage-arming path
- * (reconcileParkedAsks) end to end: card plus its amber waiting band.
- */
-async function seedParkedGate(kind: "plan" | "elicit") {
+/** Reopen on a board-only run to exercise the same path as a second window. */
+async function seedRun(kind: "plan" | "progress" | "elicit") {
   const page = await browser.newPage();
   await page.goto(`chrome-extension://${extId}/sidepanel.html`);
   await page.evaluate((kind) => {
     const id = "shots-demo";
+    const startedAt = Date.now() - 42_000;
+    const task = "Send the March invoice to finance@example.com";
+    const plan = {
+      title: "Send the March invoice",
+      steps: [
+        "Find the March invoice: Search the inbox for the PDF.",
+        "Attach the PDF: Check the vendor and billing month first.",
+        "Send to finance@example.com: Include the $412.60 invoice.",
+      ],
+      current: kind === "progress" ? 1 : 0,
+      completed: kind === "progress" ? [0] : [],
+      confirm: [2],
+      deferred: [2],
+      targets: [{ step: 2, origin: "https://mail.example.com", label: "Send" }],
+    };
     return chrome.storage.local.set({
       "tabrunner:active-conversation": id,
+      "tabrunner:conversations": [
+        { id, title: task, createdAt: startedAt, updatedAt: Date.now(), taskCount: 1 },
+      ],
+      [`tabrunner:conversation:${id}`]: [
+        { id: "s1", role: "user", content: task, timestamp: startedAt },
+        { id: "s2", role: "plan", content: "", ...plan, timestamp: startedAt + 1000 },
+      ],
       "tabrunner:run-board-v2": {
         running: [
           {
             id: "shots-run",
-            ownerId: "panel",
+            ownerId: `panel:${id}`,
             conversationId: id,
-            task: "Pull the latest invoice from my inbox into the expense report",
+            task,
             owner: "panel",
-            startedAt: Date.now() - 42_000,
-            awaiting: true,
-            ...(kind === "plan"
-              ? {
-                  approval: {
-                    steps: [
-                      "Open the inbox",
-                      "Find the latest invoice",
-                      "Open the expense report",
-                      "Attach it and fill the fields",
-                    ],
-                    current: 0,
-                    reapproval: false,
+            startedAt,
+            awaiting: kind !== "progress",
+            ...(kind === "plan" && {
+              approval: { ...plan, requestId: "shots-review", reapproval: false },
+            }),
+            ...(kind === "elicit" && {
+              elicitation: {
+                requestId: "shots-r1",
+                serverName: "acme-reports",
+                message: "Which workspace has the invoice?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    workspace: { type: "string", enum: ["Finance", "Ops", "Archive"] },
+                    include_attachments: { type: "boolean" },
+                    memo: { type: "string" },
                   },
-                }
-              : {
-                  elicitation: {
-                    requestId: "shots-r1",
-                    serverName: "acme-reports",
-                    message: "Pick the workspace the invoice should be filed into.",
-                    requestedSchema: {
-                      type: "object",
-                      properties: {
-                        workspace: { type: "string", enum: ["Finance", "Ops", "Archive"] },
-                        include_attachments: { type: "boolean" },
-                        memo: { type: "string" },
-                      },
-                      required: ["workspace"],
-                    },
-                  },
-                }),
+                  required: ["workspace"],
+                },
+              },
+            }),
           },
         ],
         pendingQuestions: [],
@@ -319,14 +328,11 @@ for (const dark of [false, true]) {
     prepare: (page) => page.click("button[aria-pressed]"),
   });
 }
-await seedParkedGate("plan");
-for (const dark of [false, true]) {
-  const mode = dark ? "dark" : "light";
-  await shoot("sidepanel.html", `ext-gate-plan-${mode}`, dark, { width: SIDEPANEL_WIDTH });
-}
-await seedParkedGate("elicit");
-for (const dark of [false, true]) {
-  const mode = dark ? "dark" : "light";
-  await shoot("sidepanel.html", `ext-gate-elicit-${mode}`, dark, { width: SIDEPANEL_WIDTH });
+for (const kind of ["plan", "progress", "elicit"] as const) {
+  await seedRun(kind);
+  for (const dark of [false, true]) {
+    const mode = dark ? "dark" : "light";
+    await shoot("sidepanel.html", `ext-gate-${kind}-${mode}`, dark, { width: SIDEPANEL_WIDTH });
+  }
 }
 await browser.close();

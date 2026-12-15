@@ -12,7 +12,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { setI18n } from "react-i18next";
 import { i18n } from "@/i18n";
+import type { Command, Event as RunEvent, PanelMessage } from "@/shared/protocol";
 import { getMessages } from "../conversations";
+import { TranscriptWriter } from "../transcript";
+import { MessageList } from "../ui/MessageList";
 import { ChatInput } from "../ui/ChatInput";
 import { HelpDialog } from "../ui/HelpDialog";
 import { setHelpOpen } from "../ui/help-open";
@@ -68,6 +71,9 @@ beforeEach(() => {
     runEndedAt: null,
     planApproval: null,
     planApproved: false,
+    planAnswerPending: false,
+    planAnswerFailed: false,
+    replanning: false,
     queued: [],
     queuedRun: null,
     board: { running: [], pendingQuestions: [], queue: [] },
@@ -76,7 +82,11 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useConversationStore.getState().disconnect();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("morph button", () => {
   it("is a disabled Send when idle with an empty input", async () => {
@@ -179,37 +189,80 @@ describe("parallel runs on different conversations", () => {
 
 describe("the parked plan gate", () => {
   it("typed text answers the gate instead of queueing behind a run that cannot move", async () => {
+    let receive: ((msg: PanelMessage) => void) | undefined;
+    const postMessage = vi.fn<(cmd: Command) => void>();
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      windows: { getCurrent: async () => ({ id: 1 }) },
+      runtime: {
+        ...chrome.runtime,
+        connect: () => ({
+          postMessage,
+          disconnect() {},
+          onMessage: {
+            addListener: (fn: (msg: PanelMessage) => void) => {
+              receive = fn;
+            },
+          },
+          onDisconnect: { addListener() {} },
+        }),
+      },
+    });
     useConversationStore.setState({
       status: "running",
       runStartedAt: Date.now(),
-      planApproval: { steps: ["a"], current: 0, reapproval: false },
-      draft: "isso",
+      planApproval: { requestId: "r1", steps: ["a"], current: 0, reapproval: false, deferred: [0] },
+      draft: "Use [Pasted 5 lines]",
+      pastedTexts: [{ token: "[Pasted 5 lines]", content: "a\nb\nc\nd\ne" }],
       activeId: "gate-note",
       activeRunId: "run-gate-note",
     });
     const h = await render(<ChatInput />);
-    // The composer names where the text goes — never "add to the running task",
-    // because a parked run has no tool boundary a queued line could land at.
     const area = h.container.querySelector("textarea")!;
-    expect(area.placeholder).toBe("Approve the plan above, or type what should change…");
-
-    const send = morphButton(h, "Send the plan back with your note");
+    expect(area.placeholder).toBe("What should change in the plan?");
+    const send = morphButton(h, "Send changes");
     expect(send).not.toBeNull();
     await click(send!);
 
+    const feedback = "Use a\nb\nc\nd\ne";
+    expect(useConversationStore.getState().queued).toEqual([]);
+    expect(useConversationStore.getState().planAnswerPending).toBe(true);
+    expect(area.value).toBe("Use [Pasted 5 lines]");
+    expect(area.readOnly).toBe(true);
+    expect(send?.hasAttribute("disabled")).toBe(true);
+    await act(async () => {
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(postMessage.mock.calls.filter(([cmd]) => cmd.type === "plan_approval")).toEqual([
+      [
+        {
+          type: "plan_approval",
+          requestId: "r1",
+          runId: "run-gate-note",
+          approved: false,
+          feedback,
+          deferred: [0],
+        },
+      ],
+    ]);
+    expect(await getMessages("gate-note")).toEqual([]);
+
+    // The worker persists the same receipt that disarms the panel and clears the draft.
+    const answer: RunEvent = { type: "plan_answered", requestId: "r1", approved: false, feedback };
+    new TranscriptWriter("gate-note").apply(answer);
+    await act(async () => receive?.(answer));
     const st = useConversationStore.getState();
-    expect(st.queued).toEqual([]);
     expect(st.planApproval).toBeNull();
-    // The band switches to "Revising the plan…" until the new card arrives.
+    expect(st.planAnswerPending).toBe(false);
     expect(st.replanning).toBe(true);
     expect(st.draft).toBe("");
-    // The note lands as a user message — the transcript shows what the plan was
-    // sent back with. Written, not painted: every panel showing the thread had
-    // the card, so the worker's plan_answered echo is what draws it in each of
-    // them (plan-stop.test.ts covers that half).
+    expect(st.pastedTexts).toEqual([]);
+    expect(st.messages).toContainEqual(
+      expect.objectContaining({ role: "user", content: feedback }),
+    );
     await vi.waitFor(async () =>
       expect(await getMessages("gate-note")).toContainEqual(
-        expect.objectContaining({ role: "user", content: "isso" }),
+        expect.objectContaining({ role: "user", content: feedback }),
       ),
     );
     await unmount(h);
@@ -259,7 +312,7 @@ describe("run mode: a preference while idle, the walk-away while running", () =>
     useConversationStore.setState({
       status: "running",
       runStartedAt: Date.now(),
-      planApproval: { steps: ["a"], current: 0, reapproval: false },
+      planApproval: { requestId: "r1", steps: ["a"], current: 0, reapproval: false },
     });
     const close = vi.spyOn(window, "close").mockImplementation(() => {});
     const h = await render(<RunModeToggle />);
@@ -272,52 +325,89 @@ describe("run mode: a preference while idle, the walk-away while running", () =>
 
 describe("the run band's plan peek", () => {
   const PLAN = ["find the listing", "open it", "read the price", "check stock", "report back"];
-  // The finished band: a stored last-run summary plus the run's plan card.
-  const settled = () => {
+  const started = Date.now();
+  const plan = {
+    id: "p1",
+    role: "plan",
+    content: "",
+    steps: PLAN,
+    current: 5,
+    timestamp: started,
+  } as const;
+  const live = () =>
     useConversationStore.setState({
-      status: "idle",
-      activeId: "c1",
-      conversations: [
-        {
-          id: "c1",
-          title: "t",
-          createdAt: 0,
-          updatedAt: 0,
-          taskCount: 1,
-          lastRun: { startedAt: 0, endedAt: 1000, input: 1, output: 1, ok: true },
-        },
-      ],
-      messages: [{ id: "p1", role: "plan", content: "", steps: PLAN, current: 5, timestamp: 1 }],
+      status: "running",
+      runStartedAt: started,
+      messages: [plan],
+    });
+  const toggle = async (h: Harness) => {
+    await act(async () => {
+      h.container.querySelector<HTMLElement>("[data-plan] summary")!.click();
+      // Native details dispatches toggle in a later task.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
-  const peek = (h: Harness) =>
-    [...h.container.querySelectorAll("button")].find((b) => b.hasAttribute("aria-expanded"));
 
   it("unfolds the steps it hid, and folds them back", async () => {
-    settled();
+    live();
     const h = await render(<RunStatus />);
-    const button = peek(h);
-    expect(button).toBeDefined();
-    // Collapsed: the window ends at the last step, the earlier ones are counts.
-    expect(button!.textContent).not.toContain("find the listing");
-    expect(button!.textContent).toContain("5 done · 0 to go");
-
-    await click(button!);
-    expect(peek(h)!.textContent).toContain("find the listing");
-    await click(peek(h)!);
-    expect(peek(h)!.textContent).not.toContain("find the listing");
+    expect(h.container.textContent).not.toContain("find the listing");
+    expect(h.container.textContent).toContain("5 done · 0 to go");
+    await toggle(h);
+    expect(h.container.textContent).toContain("find the listing");
+    await toggle(h);
+    expect(h.container.textContent).not.toContain("find the listing");
     await unmount(h);
   });
 
   it("promises no expansion when the whole plan already fits", async () => {
-    settled();
+    live();
     useConversationStore.setState({
-      messages: [
-        { id: "p1", role: "plan", content: "", steps: ["one", "two"], current: 1, timestamp: 1 },
-      ],
+      messages: [{ ...plan, steps: ["one", "two"], current: 0, completed: [], deferred: [1] }],
     });
     const h = await render(<RunStatus />);
-    expect(peek(h)).toBeUndefined();
+    expect(h.container.querySelector("[data-plan]")).toBeNull();
+    expect(h.container.textContent).toContain("one");
+    expect(h.container.textContent).toContain("two");
+    await unmount(h);
+  });
+
+  it("shows the active step and next pause only, then moves the plan into folded history", async () => {
+    Element.prototype.scrollTo = function () {};
+    live();
+    useConversationStore.setState({
+      messages: [{ ...plan, current: 2, completed: [0], declined: [1], deferred: [1, 4] }],
+    });
+    const h = await render(
+      <>
+        <MessageList />
+        <RunStatus />
+      </>,
+    );
+    expect(h.container.querySelectorAll("[data-plan]")).toHaveLength(1);
+    expect(h.container.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "read the price",
+    );
+    expect(h.container.textContent).toContain("report back");
+    expect(h.container.textContent).toContain("Next confirmation");
+    expect(h.container.textContent).not.toContain("check stock");
+    expect(h.container.textContent).toContain("1 done · 3 to go");
+    await toggle(h);
+    expect(h.container.querySelectorAll(".line-through")).toHaveLength(1);
+    expect(h.container.textContent).toContain("Declined");
+    await act(async () =>
+      useConversationStore.setState({ status: "idle", runEndedAt: Date.now() }),
+    );
+    expect(h.container.querySelectorAll("[data-plan]")).toHaveLength(1);
+    expect(h.container.textContent).toContain("1/5");
+    expect(h.container.textContent).not.toContain("read the price");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(h.container.querySelectorAll(".line-through")).toHaveLength(1);
+    expect(h.container.textContent).toContain("Declined");
+    expect(h.container.querySelector('[aria-current="step"]')).toBeNull();
     await unmount(h);
   });
 });

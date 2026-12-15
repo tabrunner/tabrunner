@@ -16,6 +16,7 @@ export const TIPS = [
   { id: "pasteImage", cooldownOpens: 6 },
   { id: "pasteCollapse", cooldownOpens: 6 },
   { id: "planApproval", cooldownOpens: 6 },
+  { id: "planChanges", cooldownOpens: 6 },
   { id: "planExpand", cooldownOpens: 4 },
   { id: "widget", cooldownOpens: 6 },
   { id: "board", cooldownOpens: 6 },
