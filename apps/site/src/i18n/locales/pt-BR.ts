@@ -90,12 +90,12 @@ export const ptBR: Locale = {
         body: "O modelo lê uma árvore de acessibilidade compacta, nunca o HTML bruto. Isso significa prompts menores e refs estáveis. Senhas e números de cartão nunca saem da página.",
       },
       {
-        title: "Travas que seguram",
-        body: "Toda ação com consequência (pagar, enviar, excluir) pede a sua confirmação antes. Ele tenta de novo quando o provedor falha, um limite de passos evita que a tarefa saia do controle, e o Parar para na hora.",
+        title: "Você decide quando confirmar",
+        body: "Por padrão, uma pesquisa começa na hora. Se o plano prevê o envio de um e-mail, você revisa o plano inteiro antes de começar. Peça mudanças ou aprove as etapas marcadas. Desmarque uma etapa para o TabRunner pedir sua confirmação quando chegar a ela.",
       },
       {
         title: "MCP nos dois sentidos",
-        body: "Claude Code, Claude Desktop ou qualquer cliente MCP passa uma tarefa para o TabRunner e acompanha até a resposta, no mesmo navegador, com os mesmos logins e tudo marcado no seu histórico. E no sentido contrário também: o TabRunner se conecta a servidores MCP remotos cujas ferramentas entram em toda execução, sempre passando pelas travas, e eventos de execução podem ir por POST para um webhook seu.",
+        body: "Use o Claude Code, o Claude Desktop ou outro cliente MCP para enviar tarefas ao TabRunner. O histórico mostra de qual cliente veio cada tarefa. Você também pode conectar servidores MCP remotos e receber avisos por webhook. No painel lateral, o TabRunner pede permissão antes de cada uso de uma ferramenta remota.",
       },
       {
         title: "Sem servidor. Nenhum mesmo.",
@@ -110,7 +110,7 @@ export const ptBR: Locale = {
     mcp: "um cliente MCP",
     extension: "tabrunner",
     provider: "seu provedor",
-    gate: "travas",
+    gate: "confirmação",
     page: "a página",
     relay: "um servidor intermediário",
     legAsk: "o pedido / o plano",
@@ -220,7 +220,7 @@ export const ptBR: Locale = {
       provider:
         "Quando você delega uma tarefa, a extensão usa o provedor de IA escolhido por você, com os custos desse provedor. As ferramentas de controle direto não precisam de um provedor no TabRunner; o cliente MCP usa o próprio modelo. As credenciais do provedor ficam entre a extensão e o provedor.",
       direct:
-        "Tarefas delegadas seguem as regras de aprovação do TabRunner. As ferramentas diretas <code>browser_*</code> não passam pelo modelo dele. Por isso, o cliente que as chama deve pedir sua autorização antes de pagar, enviar, excluir ou enviar um formulário.",
+        "Tarefas que você delega por MCP começam sem a revisão do plano no painel lateral. O TabRunner envia as perguntas ao seu cliente. As ferramentas de controle direto <code>browser_*</code> não usam o modelo do TabRunner. Nesse caso, o próprio cliente deve pedir sua autorização antes de pagar, enviar uma mensagem, excluir algo ou enviar um formulário.",
     },
     developers: {
       title: "Para quem desenvolve",
@@ -277,7 +277,7 @@ export const ptBR: Locale = {
       },
       confirm: {
         q: "Ele paga, envia ou apaga sem perguntar?",
-        a: "Quando você delega uma tarefa, as regras do TabRunner orientam o modelo a perguntar antes de pagar, enviar, excluir ou enviar um formulário. O cliente deve mostrar cada pergunta e devolver a sua resposta, nunca aprovar por você. As ferramentas de controle direto não passam por esse modelo. Nesse caso, o próprio cliente deve pedir sua autorização. Conecte só clientes em que você confia e confira o trabalho deles.",
+        a: "No painel, você aprova as etapas marcadas. Desmarque uma etapa para decidir na hora. Se o botão disser só “Enviar”, o TabRunner não consegue conferir o destinatário e pergunta de novo. Se o TabRunner identificar um pagamento ou outra ação desse tipo em uma tarefa que você delegou por MCP, o cliente deve repassar a pergunta e esperar sua resposta. No controle direto, o próprio cliente deve pedir permissão. A IA pode se enganar sobre o que um botão faz. Acompanhe as tarefas em que um erro seria difícil de desfazer.",
       },
       stop: {
         q: "Como paro uma execução?",

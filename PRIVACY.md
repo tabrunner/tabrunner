@@ -29,16 +29,16 @@ namespaced `local:tabrunner:*`):
 - **Provider configuration**: the providers you add (name, base URL, API shape, optional model
   preference) and the **API key** you paste in, or the **sign-in token** from a subscription you
   sign into. Keys and tokens are stored locally so you only enter them once.
-- **Chat history**: the transcripts of your tasks, including the task text you typed, the
-  provider's replies, and a record of the actions TabRunner took. The 50 most recent chats
-  are kept.
+- **Chat history**: your task text, the provider's replies, plans and the actions TabRunner took.
+  A plan can include the site, button names and which steps you chose to confirm later or declined.
+  TabRunner keeps the 50 most recent chats.
 - **Memory documents**: the optional `AGENTS.md` (your standing instructions) and `MEMORY.md`
   (what TabRunner has learned) files shown in the Settings → Memory panel.
 - **Skills**: the optional recipes shown in Settings → Skills (name, description, sites,
   instructions), whether written by hand, distilled from a chat, or imported.
 - **Connections**: the Jev key, and the address and any auth headers of each remote MCP server
   and webhook you add.
-- **Preferences**: theme and language choices.
+- **Preferences**: your theme, language and whether you want to review every plan in the side panel.
 
 ## 2. What TabRunner processes, and where it goes
 
@@ -53,8 +53,11 @@ also **run a short script inside the page** (to set a stubborn field's value, or
 the tree omits) and read the tab's **network and console activity** (addresses and statuses,
 never response bodies). Script results are size-bounded and stripped of anything that looks like
 a credential before they join the chat, and, like every other action, they run only
-inside a task you started. A task shows its plan and starts at once, unless you turned off
-"Start tasks right away" in Settings.
+inside a task you started.
+
+**Before you review a plan**, TabRunner sends your task and the initial page snapshot to your
+provider to prepare the plan. Your provider also sees any changes you request, which steps you want to
+confirm later and whether you declined an action.
 
 **TabRunner never uploads your data anywhere else.** The complete list of network recipients is:
 
@@ -87,12 +90,12 @@ inside a task you started. A task shows its plan and starts at once, unless you 
    them.
 6. **Remote MCP servers, only if you add one**: Settings → MCP → Connect to MCP servers. When a
    task starts, and when you press Test connection, TabRunner connects to each server you have
-   switched on to list its tools, sending the auth headers you saved for it. Your model can call
-   those tools only after you say yes: TabRunner asks before each call, or you approve the whole
-   plan first if you turned off "Start tasks right away" in Settings. Each call sends the server what your model wrote for
-   it, which can include text from the page or the chat. If a server asks you something during a
-   task, your answer goes to that server. What the server does with this data is up to whoever
-   runs it. With no server added, or all of them switched off, TabRunner contacts none.
+   switched on to list its tools, sending the auth headers you saved for it. In side panel tasks,
+   TabRunner asks before each remote tool call, even if you approved the plan. Each call sends
+   the server the input your model prepared. This can include text from the page or the chat.
+   If a server asks you a question, it receives your answer. Whoever runs the server decides
+   what to do with this data. If you haven't added any servers or have switched them all off,
+   TabRunner contacts none.
 7. **Your webhooks, only if you add one**: Settings → Behavior → Webhooks. When the event you
    picked happens (a task starts, finishes, waits for your answer, or hits an error), TabRunner
    sends one POST to the address you gave, with any headers you saved. It carries the event, the
@@ -163,20 +166,28 @@ data.
 | `storage`                             | Persists provider configs, history, and memory locally.                                                                                                                                                                                                                                                                                                                                                                           |
 | `unlimitedStorage`                    | Keeps walkthrough recordings from being evicted. A documented task saves a screenshot of each step in this browser's local database, and one recording can run to tens of megabytes. The frames stay on the device and are never sent to the model.                                                                                                                                                                               |
 | `notifications`                       | Tells you when a background task finishes, errs, or stops to ask you something while the panel is closed.                                                                                                                                                                                                                                                                                                                         |
-| `alarms`                              | Periodic wake-ups: reconnects the local MCP bridge, and keeps the worker alive through a long task while the panel is closed. It runs no task and touches no page.                                                                                                                                                                                                                                                                |
+| `alarms`                              | Starts tasks you scheduled, reconnects the local MCP bridge and keeps long tasks running while the panel is closed.                                                                                                                                                                                                                                                                |
 | `declarativeNetRequestWithHostAccess` | Removes the `Origin` header from TabRunner's own calls to the provider you configured. A subscription sign-in (as opposed to a pasted API key) is refused when the request arrives with a browser origin. The rule matches a fixed list of provider API hostnames and changes only request headers on those hosts, never on pages you visit or the site being automated. It blocks nothing, redirects nothing, and reads no page. |
 | Host permissions (`<all_urls>`)       | TabRunner must be able to navigate, read, and interact with any site you ask it to use. It uses this only when a task is running.                                                                                                                                                                                                                                                                                                 |
 
 ## 6. Guardrails
 
-- **Ask before acting.** When TabRunner's own model is driving, consequential actions (paying,
-  sending, deleting) stop the run and ask for your explicit confirmation before they execute: in
-  the panel, or relayed to you by whichever client started the task.
-- **Direct control is the exception, and it is visible.** An MCP client you connect can also drive
-  the browser step by step, without TabRunner's model in the loop, and therefore without that
-  confirmation rule, which lives in TabRunner's own prompt. TabRunner does not let this happen
-  quietly: the driven page carries the "being controlled" badge, the tab shows the amber dot, and
-  every action is written to a conversation in your history, labelled with the client that did it.
+- **Side panel.** By default, plans start right away unless TabRunner spots an action like
+  sending a message, paying a bill or deleting a file. In that case, it waits for you to review
+  the whole plan. To review every plan, go to Settings → Behavior and turn off the option to
+  start without review.
+- **Your approval.** All steps start checked. Approving the plan authorizes the checked steps
+  for this task. Uncheck a step to have TabRunner ask when it gets there. Check the site and
+  button name before approving a click. If the action matches what you approved, TabRunner
+  can click once without asking again. It asks if it spots a different recipient, an unexpected
+  payment or a similar change, or if it can't verify the match. The AI can misread a button.
+- **Scheduled tasks.** The panel asks for separate confirmation before creating a schedule.
+  Scheduled tasks run without another plan review.
+- **MCP clients.** Tasks delegated through a client skip the panel's plan review. The client must
+  show you TabRunner's questions and relay your answers. If it controls the browser directly,
+  it bypasses TabRunner's model and confirmation checks. The client must ask for permission
+  itself. TabRunner marks the controlled tab and records the actions in your chat history under
+  the client's name.
 - **No background surveillance.** TabRunner reads and acts on pages only while a task you started is
   running, and only on the tabs that task touches.
 

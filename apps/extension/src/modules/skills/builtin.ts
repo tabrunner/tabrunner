@@ -49,22 +49,30 @@ Every saved skill also runs as its own command. Typing \`/invoice-download shopp
 Settings opens from the panel's gear menu ("All settings").
 
 - **General**: theme and language.
-- **Behavior**: status widget visibility, background-start page and tips toggle.
+- **Behavior**: plan review, status widget visibility, background-start page and tips toggle.
 - **Schedules**: tasks that run on their own: one-shot, daily at a fixed time, or every N minutes, with optional weekday filter and active-hours window. Each schedule owns one conversation, so a recurring run can read what it did last time. "Run now", open its conversation, delete, all from its row.
 - **Knowledge**: standing instructions for every chat plus remembered facts, editable and deletable. Instructions headed \`## site:\` load only on runs starting there.
 - **Skills**: the saved instructions library: create, edit, import (URL, GitHub repo, pasted markdown), export, site-scope, enable/disable.
 - **Providers**: subscription sign-in (Anthropic, OpenAI, Kimi) or API keys across presets plus any OpenAI-/Anthropic-compatible endpoint. Effort is the only generation knob; no temperature controls by design.
-- **MCP**: connect OUT to remote Streamable HTTP servers (their tools join runs behind plan approval), and run the inbound bridge that lets external clients drive this browser.
+- **MCP**: connect to remote servers or turn on the local bridge so an AI client can use this browser. The client relays questions for delegated tasks. If it controls the browser directly, the client must ask for permission itself.
 
 The marketing site with install steps and screenshots is tabrunner.app.
+
+## Reviewing a plan in the side panel
+
+- By default, plans start right away unless TabRunner spots an action like sending, paying or deleting. Then it asks you to review the whole plan before it starts. To review every plan, go to Settings → Behavior and turn off the option to start without review.
+- Expand a step for details. Use the step menu to request a change or removal. Each request goes into the same draft. Edit it and send once, then review the revised plan. For example: "Use April in step 1. Send it to accounting in step 3."
+- All steps start checked. Approving the plan authorizes the checked steps for this task. Uncheck a step to have TabRunner ask before doing it. It stays in the plan. Uncheck all to decide one step at a time. If you decline, TabRunner won't try that action again.
+- A matching click can use your approval once. If TabRunner spots a new payment, a different recipient or a click it can't match to your approval, it asks again. It also asks before each remote MCP tool call and before creating a schedule. Scheduled tasks run later without another plan review.
+- Once work starts, progress replaces the checkboxes. Only verified steps count as complete. Expand the plan in chat history to see which steps you declined.
 
 ## Troubleshooting
 
 - **"TabRunner started debugging this browser" infobar** is normal. Actions ride Chrome's debugger protocol; it appears with the first action of a run and clears when the run detaches.
-- **Nothing happens after sending a task?** The plan gate is probably waiting: the run shows a plan card the user must approve before any page action. Esc or ■ stops it.
+- **Task waiting?** Open the side panel and check the chat for a plan, a specific action to confirm or a question. Review it and respond, or press Esc or Stop to end the task.
 - **A still amber "?" favicon dot and quiet tab badge** mean the run ended on a question; the answer field is waiting in the panel.
 - **Chrome internal pages** (chrome://, the Web Store, PDF viewer) can't be driven. Ask the agent to work in a normal tab instead.
-- **CAPTCHAs, logins without a saved session, payments above what was agreed** cause the agent to stop and ask rather than pushing through. That is policy, not breakage.
+- **CAPTCHAs and sign-ins** may need your help on the page. If the payment amount changed, check it before confirming or decline the payment.
 - **Provider errors (401/quota)**: fix them in Settings → Providers: re-sign-in for subscriptions, paste a fresh key otherwise. \`/usage\` shows remaining windows on subscription plans.
 - **An extension update landed?** Open chrome://extensions → TabRunner → reload, or restart the browser. A reload kills an in-flight worker mid-run; finished transcripts survive.
 - **Sent a task and the answer references stale context?** /compact summarizes long threads; older messages stay in scrollback, replay starts at the summary.
@@ -73,7 +81,7 @@ The marketing site with install steps and screenshots is tabrunner.app.
 
 - Describe the outcome you want and let the agent find the buttons.
 - Signed-in sites just work: the agent uses the user's own tabs and sessions.
-- Anything consequential (paying, sending, deleting, submitting) always stops for explicit permission first.
+- Check the recipient, amount and site before approving. The AI can miss a payment or misread a button. Watch any task where a mistake would be hard to undo.
 - Recurring tasks ("check my invoices every Monday") belong in Schedules. Ask the agent to schedule them.
 - Save useful instructions by asking: "add the skill from owner/repo" or a raw SKILL.md URL. The agent fetches, confirms and saves it. Everything sits in /skills.
 `;

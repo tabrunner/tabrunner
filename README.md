@@ -32,10 +32,16 @@ goes straight from the extension to your provider.
 - **Page-internals tools**: when keystrokes won't land, the agent acts directly in the page
   (`fill`, `evaluate`); read-only network and console rings let it see a failing request or a
   script error itself.
-- **Guardrails that hold**: a task shows its plan and starts, then stops to ask before it pays,
-  sends or deletes (turn off "Start tasks right away" in Settings to approve the plan first). Automatic retry with backoff on
-  transient provider errors, a step budget, truncation detection, and a Stop button that actually
-  stops.
+- **Review the plan**: by default, a search starts right away. If TabRunner spots a step like
+  sending an email or paying a bill, it shows the whole plan in the side panel for approval
+  before starting. You can ask for several changes in one message. To review every plan, go to
+  Settings → Behavior and turn off the option to start without review.
+- **Choose when to confirm**: approving the plan authorizes the checked steps for this task.
+  Uncheck a step to keep it in the plan but have TabRunner ask before doing it. It also asks if
+  it spots a new payment, a different recipient or a click it can't match to your approval.
+  The AI can misread a button. Watch any task where a mistake would be hard to undo.
+- **Stop at any time**: press Esc or Stop. TabRunner also limits the number of steps, detects
+  cut-off replies and retries temporary provider errors with a longer wait each time.
 - **Live run status**: current action, elapsed time, and token spend while the agent works,
   Claude Code-style.
 - **Reasoning effort control**: optional per-provider effort (`none` → `max`), mapped to each
@@ -50,16 +56,19 @@ goes straight from the extension to your provider.
   runs one on demand, and skills tied to a site surface only there. Import one from a URL,
   GitHub `owner/repo`, or pasted markdown (SKILL.md-compatible); export as markdown to share.
 - **Runs on a timer**: "every weekday at 9am, summarize my inbox", "at 3pm, check the delivery".
-  Ask for it in the panel and approving the plan is the consent; the run fires later in a tab of
-  its own and notifies you when it lands. The agent can pace itself the same way: schedule a
-  follow-up, keep checking, cancel when the goal is met. Review and cancel them in Settings.
+  TabRunner asks you to confirm before it creates the schedule, even if you approved the plan.
+  Scheduled tasks run in their own tabs without a new plan review and notify you when they finish.
+  A task can schedule its next check or cancel it once it finds what you need. Review or cancel
+  scheduled tasks in Settings → Schedules.
 - **Two-way MCP**: Claude Code, Claude Desktop, or any Model Context Protocol client can hand
   TabRunner a task and follow it to the answer, using the same browser and the same logins,
   labelled in your history with which client did it. The client says what it wants done and
   TabRunner's model does the driving, or the client drives directly when the job is small and exact.
-  TabRunner dials out too: connect remote MCP servers and their tools join every run behind the
-  plan gate (`/mcp` reports what's connected), and run events can POST to your own webhook. See
-  [docs/mcp.md](docs/mcp.md). In Claude Code, the plugin sets it up in one line:
+  The client relays TabRunner's questions to you. If it controls the browser directly, the client
+  must ask you for permission itself. You can also connect remote MCP servers. In the panel,
+  TabRunner asks before each remote tool call, even after plan approval. Use `/mcp` to see
+  what's connected. Task events can go to your own webhook. See [docs/mcp.md](docs/mcp.md).
+  In Claude Code, the plugin sets it up in one line:
 
   ```bash
   claude plugin install tabrunner --marketplace tabrunner/tabrunner

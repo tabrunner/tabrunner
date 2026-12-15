@@ -90,12 +90,12 @@ export const esES: Locale = {
         body: "El modelo lee un árbol de accesibilidad compacto, nunca el HTML en bruto. Eso significa prompts más pequeños y refs estables. Las contraseñas y los números de tarjeta nunca salen de la página.",
       },
       {
-        title: "Frenos que aguantan",
-        body: "Toda acción con consecuencias (pagar, enviar, borrar) pide tu confirmación antes. Reintenta cuando el proveedor falla, un límite de pasos evita que la tarea se descontrole, y Detener detiene al instante.",
+        title: "Tú decides cuándo confirmar",
+        body: "Por defecto, las búsquedas empiezan al momento. Si TabRunner tiene previsto enviar un correo, primero revisas el plan completo. Pide cambios o aprueba los pasos marcados. Si desmarcas un paso, TabRunner te pedirá permiso cuando llegue a él.",
       },
       {
         title: "MCP en ambas direcciones",
-        body: "Claude Code, Claude Desktop o cualquier cliente MCP le pasa una tarea a TabRunner y la sigue hasta la respuesta, en el mismo navegador, con las mismas sesiones y todo marcado en tu historial. Y al revés también: TabRunner se conecta a servidores MCP remotos cuyas herramientas se suman a cada ejecución, siempre pasando por los frenos, y los eventos de ejecución pueden llegar por POST a un webhook tuyo.",
+        body: "Desde Claude Code, Claude Desktop u otro cliente MCP puedes encargarle a TabRunner una tarea en tu navegador. El historial indica qué cliente la pidió. También puedes conectar servidores MCP remotos y recibir avisos por webhook. En el panel lateral, TabRunner te pide permiso cada vez que va a usar una herramienta remota.",
       },
       {
         title: "Sin servidor. Ninguno en absoluto.",
@@ -110,7 +110,7 @@ export const esES: Locale = {
     mcp: "un cliente MCP",
     extension: "tabrunner",
     provider: "tu proveedor",
-    gate: "frenos",
+    gate: "confirmación",
     page: "la página",
     relay: "un servidor intermedio",
     legAsk: "la petición / el plan",
@@ -220,7 +220,7 @@ export const esES: Locale = {
       provider:
         "Cuando delegas una tarea, la extensión usa el proveedor de IA que elegiste y se aplican sus tarifas. Las herramientas de control directo no necesitan un proveedor configurado en TabRunner; el cliente MCP usa su propio modelo. Las credenciales del proveedor solo pasan entre la extensión y el proveedor.",
       direct:
-        "Las tareas delegadas siguen las reglas de aprobación de TabRunner. Las herramientas directas <code>browser_*</code> no pasan por su modelo, así que el cliente que las llama debe pedirte permiso antes de pagar, enviar, borrar o enviar un formulario.",
+        "Las tareas que delegas por MCP empiezan sin que revises el plan en el panel lateral. TabRunner envía las preguntas a tu cliente. Las herramientas de control directo <code>browser_*</code> no usan el modelo de TabRunner. En ese caso, el propio cliente debe pedirte permiso antes de pagar, enviar un mensaje, borrar algo o enviar un formulario.",
     },
     developers: {
       title: "Para desarrolladores",
@@ -278,7 +278,7 @@ export const esES: Locale = {
       },
       confirm: {
         q: "¿Paga, envía o borra sin preguntar?",
-        a: "Cuando delegas una tarea, las reglas de TabRunner indican al modelo que pregunte antes de pagar, enviar, borrar o enviar un formulario. El cliente debe mostrarte cada pregunta y devolver tu respuesta, nunca aprobar en tu nombre. Las herramientas de control directo no pasan por ese modelo, así que el propio cliente debe pedirte permiso. Conecta solo clientes de confianza y revisa su trabajo.",
+        a: "En el panel lateral apruebas los pasos marcados. Desmarca un paso para decidir en el momento. Si el botón solo dice «Enviar», TabRunner no puede comprobar el destinatario y te vuelve a preguntar. Si TabRunner detecta un pago u otra acción similar en una tarea que delegas por MCP, el cliente debe mostrarte la pregunta y esperar tu respuesta. En el control directo, el propio cliente debe pedirte permiso. La IA puede equivocarse sobre lo que hace un botón. Supervisa las tareas en las que te costaría corregir un error.",
       },
       stop: {
         q: "¿Cómo detengo una ejecución?",

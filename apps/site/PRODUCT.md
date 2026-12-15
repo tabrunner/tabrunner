@@ -42,7 +42,10 @@ Two claims a neighboring product cannot copy:
   removed _before_ the store install. The store description is plain text (CWS renders no
   Markdown in it — `docs/store-listing.md` learned this the hard way at approval). The
   site must **never hardcode a version number** — only `releases/latest` aliases.
-- Also drivable over MCP from Claude Code/Desktop or any MCP client (local daemon bridge).
+- The [plan review rules](../../docs/website-brief.md#plan-review) apply to side panel tasks.
+  Scheduled tasks and MCP clients use separate flows. An MCP client such as Claude Code can
+  relay TabRunner's questions or control the browser directly. In direct control, the client
+  must ask for permission itself.
 - Chromium-only by design: Chrome, Brave, Edge, Arc, Opera, Vivaldi. Firefox/Safari have no
   `chrome.debugger` equivalent — say so, don't offer dead buttons.
 - Extension UI is localized: English, Português (Brasil), Español; light/dark/OS theme.

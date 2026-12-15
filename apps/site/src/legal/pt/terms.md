@@ -8,8 +8,8 @@ vale o texto em inglês.
 
 **Em resumo:** o TabRunner é um software de código aberto que você roda no seu próprio navegador,
 com o seu próprio provedor de IA. Não existe nenhum serviço do TabRunner no qual se cadastrar nem do
-qual depender. Você é responsável pelo que o agente faz com as suas sessões: ele pede confirmação
-antes de ações que têm consequências, mas a supervisão cabe a você.
+qual depender. Você é responsável pelo que o agente faz com as suas sessões. Acompanhe a tarefa
+mesmo depois de aprovar o plano.
 
 ---
 
@@ -37,9 +37,11 @@ dessas relações e não vemos esse tráfego.
 
 ## 4. Seu navegador, sua responsabilidade
 
-O TabRunner age no _seu_ navegador, com as _suas_ sessões logadas e as suas permissões. Ele foi
-feito para parar e pedir confirmação antes de ações que têm consequências (pagar, enviar, excluir,
-submeter formulários), mas essa trava não é infalível nem serve de garantia. Você é responsável por:
+O TabRunner age no _seu_ navegador, com as _suas_ sessões logadas e as suas permissões. Ao aprovar
+um plano no painel lateral, você pode autorizar um pagamento, uma exclusão ou o envio de uma
+mensagem ou formulário sem nova confirmação. Desmarque a etapa se preferir decidir na hora. O
+TabRunner pode não perceber o efeito de uma ação. Não há garantia de que ele vá pedir confirmação
+em todos os casos. Você é responsável por:
 
 - supervisionar as execuções, principalmente em contas que podem fazer pagamentos, enviar ou
   publicar;
