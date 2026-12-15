@@ -14,6 +14,7 @@ import { i18n } from "@/i18n";
 import { scopeHostOf } from "@/lib/host";
 import { truncate } from "@/lib/logger";
 import type { PlanPayload } from "@/shared/protocol";
+import { isRecord } from "@/shared/types";
 import { readStepLog } from "./read-history";
 import type { RunOwner } from "./active-runs";
 
@@ -21,20 +22,57 @@ import type { RunOwner } from "./active-runs";
 const MAX_PLAN_STEPS = 20;
 
 export function parsePlanPayload(args: Record<string, unknown>): PlanPayload | null {
-  const steps = (Array.isArray(args.steps) ? args.steps : [])
-    .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-    .slice(0, MAX_PLAN_STEPS);
-  if (steps.length === 0) return null;
+  if (!Array.isArray(args.steps)) return null;
+  const steps: string[] = [];
+  // Model indexes refer to the original list, including any blank entries.
+  const positions = new Map<number, number>();
+  for (const [i, text] of args.steps.entries()) {
+    if (typeof text !== "string" || !text.trim()) continue;
+    positions.set(i, steps.length);
+    steps.push(text.trim());
+    if (steps.length === MAX_PLAN_STEPS) break;
+  }
+  if (!steps.length) return null;
   const raw = Number(args.current);
-  const current = Number.isFinite(raw) ? Math.min(Math.max(0, Math.trunc(raw)), steps.length) : 0;
-  const confirm = [
-    ...new Set(
-      (Array.isArray(args.confirm_steps) ? args.confirm_steps : [])
-        .map((n) => Number(n))
-        .filter((n) => Number.isInteger(n) && n >= 0 && n < steps.length),
-    ),
-  ].sort((a, b) => a - b);
-  return { steps, current, ...(confirm.length > 0 ? { confirm } : {}) };
+  const current = Number.isFinite(raw)
+    ? [...positions.keys()].filter((i) => i < Math.trunc(raw)).length
+    : 0;
+  const indexes = (value: unknown) =>
+    Array.isArray(value)
+      ? [...positions].filter(([i]) => value.includes(i)).map(([, index]) => index)
+      : [];
+  const completed = indexes(args.completed_steps);
+  const confirm = new Set(indexes(args.confirm_steps));
+  const targets: NonNullable<PlanPayload["targets"]> = [];
+  if (Array.isArray(args.targets)) {
+    for (const target of args.targets) {
+      if (!isRecord(target) || typeof target.step !== "number") continue;
+      const step = positions.get(target.step);
+      if (step === undefined) continue;
+      confirm.add(step);
+      if (typeof target.origin !== "string" || typeof target.label !== "string") continue;
+      const url = URL.parse(target.origin);
+      const label = target.label.trim();
+      if (
+        url?.protocol !== "https:" ||
+        url.origin !== target.origin ||
+        !label ||
+        label.length >= 120
+      )
+        continue;
+      if (!targets.some((item) => item.step === step))
+        targets.push({ step, origin: url.origin, label });
+    }
+  }
+  const title = typeof args.title === "string" ? args.title.trim().slice(0, 120) : "";
+  return {
+    steps,
+    current,
+    completed,
+    ...(title ? { title } : {}),
+    ...(confirm.size ? { confirm: [...confirm].sort((a, b) => a - b) } : {}),
+    ...(targets.length ? { targets } : {}),
+  };
 }
 /** Result payloads are a drill-down, never a whole page inlined into the row. */
 const MAX_DETAIL = 2000;

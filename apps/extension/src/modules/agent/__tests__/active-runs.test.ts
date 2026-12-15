@@ -86,28 +86,117 @@ describe("run-scoped answers", () => {
     const b = claim("b-chat", "panel", "panel-b");
     const answerA = vi.fn();
     const answerB = vi.fn();
-    const ask = { steps: ["Send the invoice"], current: 0, reapproval: false };
+    const ask = {
+      requestId: "request-a",
+      steps: ["Send the invoice"],
+      current: 0,
+      reapproval: false,
+    };
     a.planApproval = { ask, resolve: answerA };
-    b.planApproval = { ask, resolve: answerB };
-    expect(answerPlanApproval("missing", true)).toBe(false);
-    expect(answerPlanApproval(a.conversationId, true)).toBe(false);
-    expect(answerPlanApproval(a.id, false, "Use the work account")).toBe(true);
-    expect(answerA).toHaveBeenCalledExactlyOnceWith(false, "Use the work account", undefined);
+    b.planApproval = { ask: { ...ask, requestId: "request-b" }, resolve: answerB };
+    const reply = {
+      type: "plan_approval",
+      runId: a.id,
+      requestId: ask.requestId,
+      approved: true,
+    } as const;
+    expect(answerPlanApproval({ ...reply, runId: "missing" })).toBe(false);
+    expect(answerPlanApproval({ ...reply, runId: a.conversationId })).toBe(false);
+    expect(answerPlanApproval({ ...reply, runId: b.id })).toBe(false);
+    expect(
+      answerPlanApproval({
+        ...reply,
+        approved: false,
+        feedback: " Use the work account ",
+        deferred: [0],
+      }),
+    ).toBe(true);
+    expect(answerA).toHaveBeenCalledExactlyOnceWith({
+      approved: false,
+      feedback: "Use the work account",
+      deferred: [0],
+    });
     expect(answerB).not.toHaveBeenCalled();
-    expect(answerPlanApproval(a.id, true)).toBe(false);
+    expect(answerPlanApproval(reply)).toBe(false);
     expect(b.planApproval).toBeDefined();
+
+    // The next question can even have the same steps. The old yes is still spent.
+    a.planApproval = { ask: { ...ask, requestId: "next" }, resolve: answerA };
+    expect(answerPlanApproval(reply)).toBe(false);
+    expect(answerPlanApproval({ ...reply, requestId: "next", deferred: [0] })).toBe(true);
+    expect(answerA).toHaveBeenLastCalledWith({ approved: true, deferred: [0] });
+  });
+
+  it("leaves the question open on malformed and conflicting panel answers", () => {
+    const panel = claim("chat", "panel", "panel");
+    const resolve = vi.fn();
+    const ask = {
+      requestId: "ask",
+      steps: ["Open", "Send", "Close"],
+      current: 1,
+      completed: [0],
+      declined: [2],
+      reapproval: false,
+    };
+    panel.planApproval = { ask, resolve };
+    const reply = {
+      type: "plan_approval",
+      runId: panel.id,
+      requestId: ask.requestId,
+      approved: true,
+    } as const;
+    for (const deferred of [[-1], [0.5], [0], [2], [3], [1, 1]]) {
+      expect(answerPlanApproval({ ...reply, deferred })).toBe(false);
+    }
+    // @ts-expect-error A malformed port command must not turn a string into a yes.
+    expect(answerPlanApproval({ ...reply, approved: "false" })).toBe(false);
+    // @ts-expect-error An untyped sender can supply a malformed list.
+    expect(answerPlanApproval({ ...reply, deferred: "0" })).toBe(false);
+    // @ts-expect-error Invalid feedback must not become a rejection or throw.
+    expect(answerPlanApproval({ ...reply, approved: false, feedback: 42 })).toBe(false);
+    expect(answerPlanApproval({ ...reply, feedback: "Actually, no" })).toBe(false);
+    expect(answerPlanApproval({ ...reply, allowSite: true })).toBe(false);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(panel.planApproval?.ask).toBe(ask);
+  });
+
+  it("does not treat a displayed origin as a site-wide offer or accept plan choices on one action", () => {
+    const panel = claim("chat", "panel", "panel");
+    const resolve = vi.fn();
+    const ask = {
+      requestId: "ask",
+      steps: ["Send"],
+      current: 0,
+      reapproval: false,
+      action: "Send",
+      actionOrigin: "https://mail.example",
+    };
+    panel.planApproval = { ask, resolve };
+    const reply = {
+      type: "plan_approval",
+      runId: panel.id,
+      requestId: ask.requestId,
+      approved: true,
+    } as const;
+    expect(answerPlanApproval({ ...reply, deferred: [0] })).toBe(false);
+    expect(answerPlanApproval({ ...reply, allowSite: true })).toBe(false);
+    expect(resolve).not.toHaveBeenCalled();
+    panel.planApproval = { ask: { ...ask, site: "mail.example" }, resolve };
+    expect(answerPlanApproval({ ...reply, allowSite: true })).toBe(true);
+    expect(resolve).toHaveBeenCalledExactlyOnceWith({ approved: true, allowSite: true });
   });
 
   it("rejects approval answers after abort or from a non-panel owner", () => {
     const panel = claim("panel-chat", "panel", "panel");
     const bridge = claim("bridge-chat", "bridge", "client");
     const resolve = vi.fn();
-    const ask = { steps: ["Send"], current: 0, reapproval: false };
+    const ask = { requestId: "ask", steps: ["Send"], current: 0, reapproval: false };
     panel.planApproval = { ask, resolve };
     bridge.planApproval = { ask, resolve };
     panel.controller.abort();
-    expect(answerPlanApproval(panel.id, true)).toBe(false);
-    expect(answerPlanApproval(bridge.id, true)).toBe(false);
+    const reply = { type: "plan_approval", requestId: ask.requestId, approved: true } as const;
+    expect(answerPlanApproval({ ...reply, runId: panel.id })).toBe(false);
+    expect(answerPlanApproval({ ...reply, runId: bridge.id })).toBe(false);
     expect(resolve).not.toHaveBeenCalled();
   });
 

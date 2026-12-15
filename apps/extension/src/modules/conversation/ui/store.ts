@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { storage } from "wxt/utils/storage";
 import { i18n } from "@/i18n";
 import type {
   BridgeActive,
@@ -7,9 +8,9 @@ import type {
   Event,
   PanelMessage,
   ElicitationAsk,
-  PlanApprovalPayload,
+  PendingPlanApproval,
 } from "@/shared/protocol";
-import { PORT_NAME } from "@/shared/protocol";
+import { PORT_NAME, validDeferredSteps } from "@/shared/protocol";
 import type { Message, AgentStatus } from "../types";
 import type { ConversationMeta } from "../conversations";
 import { runBoardItem } from "@/modules/agent/run-queue";
@@ -28,9 +29,9 @@ import {
   watchActiveConversation,
   watchConversations,
 } from "../conversations";
-import { assistantReply } from "../transcript";
+import { assistantReply, planMessage } from "../transcript";
 import { toolVerbKey } from "./tool-labels";
-import type { PastedText } from "./paste-collapse";
+import { expandText, type PastedText } from "./paste-collapse";
 import { isRestrictedUrl } from "@/modules/browser";
 import { runModePref } from "@/lib/prefs";
 import { createLogger } from "@/lib/logger";
@@ -40,6 +41,20 @@ import type { ConversationEngine } from "@/modules/providers/types";
 import type { RunMode } from "@/lib/prefs";
 
 const log = createLogger("panel");
+
+const noPlanAsk = { planApproval: null, planAnswerPending: false, planAnswerFailed: false };
+
+// One live panel run, one private draft per window. Never store a yes or a site grant.
+interface PlanDraft {
+  requestId: string;
+  draft: string;
+  deferred?: number[];
+}
+
+const planDraftSlot = (windowId: number) =>
+  storage.defineItem<PlanDraft | null>(`session:tabrunner:plan-draft:${windowId}`, {
+    fallback: null,
+  });
 
 export interface ConversationState {
   messages: Message[];
@@ -94,7 +109,10 @@ export interface ConversationState {
   /** The running task is documenting itself — the band shows REC while it is. */
   recording: boolean;
   /** A proposed plan parked on the user's answer — the run resumes on approve, ends on reject. */
-  planApproval: PlanApprovalPayload | null;
+  planApproval: PendingPlanApproval | null;
+  planAnswerPending: boolean;
+  planAnswerFailed: boolean;
+  setPlanDeferred: (indices: number[]) => void;
   /** A remote MCP server asking for input mid-tool-call — the plan card's twin. */
   elicitation: ElicitationAsk | null;
   /** This run's plan has the user's yes — the handover a dispatched background
@@ -410,6 +428,67 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    *  user message it would resend, so a newer message disarms it. */
   let resumeAfterCompact: string | null = null;
 
+  let draftSlot: Promise<ReturnType<typeof planDraftSlot> | undefined> | undefined;
+  let settledPlanId: string | undefined;
+
+  const savePlanDraft = () => {
+    const { planApproval, draft, pastedTexts } = get();
+    if (!planApproval) return;
+    const saved: PlanDraft = {
+      requestId: planApproval.requestId,
+      draft: expandText(draft, pastedTexts),
+      deferred: planApproval.deferred,
+    };
+    void draftSlot
+      ?.then((slot) => slot?.setValue(saved))
+      .catch(() => log.debug("plan draft not saved"));
+  };
+
+  const retirePlanAsk = () => {
+    const ask = get().planApproval;
+    if (!ask) return;
+    settledPlanId = ask.requestId;
+    void draftSlot
+      ?.then((slot) => slot?.removeValue())
+      .catch(() => log.debug("plan draft not removed"));
+  };
+
+  function armPlanAsk({ type: _type, ...ask }: PendingPlanApproval & { type?: "plan_approval" }) {
+    // The port and board can arrive in either order. A replay must not reset
+    // the local choices, unlock a second submit or revive an answered card.
+    if (
+      typeof ask.requestId !== "string" ||
+      !ask.requestId ||
+      settledPlanId === ask.requestId ||
+      get().planApproval?.requestId === ask.requestId
+    )
+      return;
+    cancelPanelClose();
+    const replacing = get().planApproval !== null;
+    if (replacing) retirePlanAsk();
+    set({
+      ...noPlanAsk,
+      planApproval: ask,
+      planApproved: false,
+      replanning: false,
+      ...(replacing ? { draft: "", pastedTexts: [], collapseDisabled: false } : {}),
+    });
+    void draftSlot
+      ?.then(async (slot) => {
+        const saved = await slot?.getValue();
+        const s = get();
+        if (saved?.requestId !== ask.requestId || s.planApproval !== ask || s.planAnswerPending)
+          return;
+        set({
+          ...(!s.draft && typeof saved.draft === "string" ? { draft: saved.draft } : {}),
+          ...(validDeferredSteps(saved.deferred, ask)
+            ? { planApproval: { ...ask, deferred: saved.deferred } }
+            : {}),
+        });
+      })
+      .catch(() => log.debug("plan draft not restored"));
+  }
+
   /** Transcript-independent state — reset whenever the panel switches transcripts. */
   const resetRun = () => ({
     activeRunId: null,
@@ -426,7 +505,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     lastRun: null,
     pendingStepId: null,
     planMsgId: null,
-    planApproval: null,
+    ...noPlanAsk,
     elicitation: null,
     planApproved: false,
     recording: false,
@@ -498,10 +577,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * The one run-end transition — error, done, and a lost port all land here.
    * runStartedAt survives so the summary line can still say how long it went.
    */
-  const settleRun = (status: AgentStatus) => {
+  const settleRun = (status: AgentStatus, portLost = false) => {
+    if (!portLost) retirePlanAsk();
     set((st) => ({
       messages: settleLive(st.messages),
-      activeRunId: null,
+      activeRunId: portLost && st.planApproval ? st.activeRunId : null,
       streamingText: "",
       reasoningText: "",
       reasoningStartedAt: null,
@@ -519,7 +599,12 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       lastRun: null,
       pendingStepId: null,
       planMsgId: null,
-      planApproval: null,
+      ...(portLost && st.planApproval
+        ? {
+            planAnswerPending: false,
+            planAnswerFailed: st.planAnswerPending || st.planAnswerFailed,
+          }
+        : noPlanAsk),
       elicitation: null,
       drivingTab: null,
       queuedRun: null,
@@ -606,7 +691,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       pendingStepId: null,
       // A new run draws its own card — never revives the last run's checklist.
       planMsgId: null,
-      planApproval: null,
+      ...noPlanAsk,
       elicitation: null,
       planApproved: false,
       recording: false,
@@ -837,30 +922,21 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         flushReasoning();
         flushStreaming();
         lastAssistantId = undefined;
-        const plan = { steps: event.steps, current: event.current, confirm: event.confirm };
-        // An adopted panel refetched the transcript before it ever adopted, so
-        // the card is on screen while planMsgId is still null — rewrite THAT
-        // one instead of appending a twin. Scoped to this run's card via the
-        // run's start, so a new run still draws its own and never revives the
-        // last one's checklist.
-        const existing =
-          get().planMsgId ??
-          get().messages.findLast(
-            (m) =>
-              m.role === "plan" && m.timestamp >= (get().runStartedAt ?? Number.POSITIVE_INFINITY),
-          )?.id;
-        if (existing) {
-          // Rewritten in place, so the card stays where the agent first drew it
-          // instead of a new copy sliding in on every completed step.
-          set({
-            planMsgId: existing,
-            messages: get().messages.map((m) => (m.id === existing ? { ...m, ...plan } : m)),
-          });
-        } else {
-          const msg = makeMsg("plan", "", plan);
-          set({ planMsgId: msg.id });
-          pushDisplay(msg);
-        }
+        const { planMsgId, messages, runStartedAt } = get();
+        // A panel that adopted the stream can already have the stored card.
+        // Never revive a previous run's checklist.
+        const previous = messages.findLast((m) =>
+          planMsgId
+            ? m.id === planMsgId
+            : m.role === "plan" && m.timestamp >= (runStartedAt ?? Infinity),
+        );
+        const message = planMessage(event, previous);
+        set({
+          planMsgId: message.id,
+          messages: previous
+            ? messages.map((m) => (m.id === message.id ? message : m))
+            : capMessages([...messages, message]),
+        });
         break;
       }
 
@@ -880,46 +956,37 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         pushDisplay(makeMsg("user", event.text));
         break;
 
-      case "plan_approval": {
-        // The loop is parked until the user answers — the plan card above
-        // already shows what is being asked; this arms the approval card. A
-        // fresh gate means no approved plan is in force (reapproval included).
-        // The revised plan has arrived, so the "Revising…" band yields to it.
+      case "plan_approval":
+        armPlanAsk(event);
+        break;
+
+      case "plan_answered": {
+        const s = get();
+        if (!s.planApproval || s.planApproval.requestId !== event.requestId) break;
+        retirePlanAsk();
+        // Another window can win the race. Never erase unsent text or an edit
+        // the user made while this panel was waiting for its receipt.
+        const sentDraft =
+          s.planAnswerPending &&
+          event.feedback !== undefined &&
+          expandText(s.draft, s.pastedTexts).trim() === event.feedback;
         set({
-          planApproval: {
-            steps: event.steps,
-            current: event.current,
-            reapproval: event.reapproval,
-            previous: event.previous,
-            deviationReason: event.deviationReason,
-            confirm: event.confirm,
-            action: event.action,
-            site: event.site,
-          },
-          planApproved: false,
-          replanning: false,
+          ...noPlanAsk,
+          planApproved: event.approved,
+          replanning: s.planApproval.action === undefined && !event.approved && !!event.feedback,
+          ...(sentDraft ? { draft: "", pastedTexts: [], collapseDisabled: false } : {}),
         });
+        if (event.feedback) {
+          flushReasoning();
+          flushStreaming();
+          lastAssistantId = undefined;
+          pushDisplay(makeMsg("user", event.feedback));
+        }
+        // Only walk away after this panel's background approval actually landed.
+        if (event.approved && s.planAnswerPending && !s.draft.trim() && s.lastRun?.background)
+          schedulePanelClose();
         break;
       }
-
-      case "plan_answered":
-        // Answered somewhere — here, or in another window. The panel that
-        // clicked has already disarmed its own card (which is what keeps a
-        // double-click from answering the NEXT gate); this is how the others
-        // learn, and it settles the walk-away for all of them at once.
-        set({
-          planApproval: null,
-          elicitation: null,
-          planApproved: event.approved,
-          // Only a revision replans. A bare rejection ends the run, and saying
-          // "Revising the plan…" would promise a card that is never coming.
-          replanning: !event.approved && event.feedback !== undefined,
-        });
-        // The note the plan went back with, drawn wherever the card was. The
-        // panel that sent it persisted it; this is display only, so it reaches
-        // the windows that were watching without writing the transcript twice.
-        if (event.feedback) pushDisplay(makeMsg("user", event.feedback));
-        break;
 
       case "elicitation":
         // A remote server asked a question mid-tool-call — the plan card's
@@ -1090,9 +1157,16 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    *    would double up.
    */
   const handleMessage = (msg: PanelMessage) => {
-    const { conversationId, ...rest } = msg;
-    const event = rest as Event;
+    const { conversationId, ...event } = msg;
     if (conversationId !== undefined && conversationId !== get().activeId) return;
+    if (
+      event.type === "plan_answered" &&
+      (!event.requestId ||
+        event.requestId !== get().planApproval?.requestId ||
+        typeof event.approved !== "boolean" ||
+        (event.feedback !== undefined && (event.approved || typeof event.feedback !== "string")))
+    )
+      return;
     const live = boardRunHere(get());
     if (
       conversationId !== undefined &&
@@ -1151,22 +1225,39 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * actually happens. Reconnect is the same lazy attach a send uses; the
    * query_run it fires re-syncs whatever the drop missed.
    */
-  const post = (cmd: Command) => {
-    if (!port) {
-      try {
-        attach();
-      } catch {
-        return; // Extension context invalidated — nothing delivers anymore.
-      }
-    }
+  const post = (cmd: Command): boolean => {
     try {
-      port?.postMessage(cmd);
+      attach().postMessage(cmd);
+      return true;
     } catch {
-      // Port already gone.
+      return false;
     }
   };
 
   const currentRunId = (): string | null => boardRunHere(get())?.id ?? get().activeRunId ?? null;
+
+  const answerPlan = (approved: boolean, feedback?: string, allowSite?: boolean) => {
+    const { planApproval: ask, planAnswerPending } = get();
+    if (!ask || planAnswerPending) return;
+    const runId = currentRunId();
+    set({ planAnswerPending: true, planAnswerFailed: false });
+    if (
+      !runId ||
+      !post({
+        type: "plan_approval",
+        runId,
+        requestId: ask.requestId,
+        approved,
+        ...(feedback ? { feedback } : {}),
+        ...(allowSite && ask.site && ask.action !== undefined ? { allowSite } : {}),
+        ...(ask.action === undefined && (approved || feedback)
+          ? { deferred: ask.deferred ?? [] }
+          : {}),
+      })
+    ) {
+      set({ planAnswerPending: false, planAnswerFailed: true });
+    }
+  };
 
   const attach = (): chrome.runtime.Port => {
     if (port) return port;
@@ -1196,7 +1287,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // was watching it: this one persists, and one worker death across three
       // open windows would otherwise leave three copies of the same line in the
       // transcript. The others settle quietly; the run is equally dead for them.
-      if (get().status === "running" && get().lastRun) {
+      // A parked card is recoverable from the board. Keep its retry in the
+      // card rather than writing a failure into a potentially live transcript.
+      if (get().status === "running" && get().lastRun && !get().planApproval) {
         pushMsg(makeMsg("error", i18n.t("chat.portLost")));
       }
       // A compaction in flight died with the worker, and no `compacted` event is
@@ -1227,7 +1320,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       recallQueue();
       // A stop redirect must survive a mid-handoff port drop — back to the composer.
       returnPending();
-      settleRun("idle");
+      settleRun("idle", true);
       // Come back on our own. Everything this panel renders from the port — the
       // stream, the tab chip, the steers, the usage — died with it, and the
       // board fallback can only stand in for so much. A beat for the restart
@@ -1253,13 +1346,13 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     // A beat later than the connect — there is no synchronous way to ask — and
     // the worker treats a port that has not said hello yet as watching, so the
     // gap costs at most a suppressed notification, never a duplicate one.
-    void chrome.windows.getCurrent().then(
+    draftSlot = chrome.windows.getCurrent().then(
       (w) => {
-        if (w.id !== undefined) post({ type: "hello", windowId: w.id });
+        if (w.id === undefined || port !== p) return;
+        post({ type: "hello", windowId: w.id });
+        return planDraftSlot(w.id);
       },
-      () => {
-        // No window id — the worker keeps its "assume watching" default.
-      },
+      () => undefined,
     );
     return p;
   };
@@ -1274,15 +1367,21 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * anywhere. Runs on every board change, on connect's first read, and on a
    * conversation switch (the watch only fires on writes).
    */
-  const reconcileParkedAsks = (board: RunBoard) => {
+  const reconcileParkedAsks = (board: RunBoard, previous?: RunBoard) => {
     const s = get();
     const running = board.running.find((run) => run.conversationId === s.activeId);
     const parked = running?.owner === "panel";
-    const ask = parked ? (running.approval ?? null) : null;
-    if (ask && s.planApproval === null) {
-      set({ planApproval: ask, planApproved: false, replanning: false });
-    } else if (!ask && s.planApproval !== null) {
-      set({ planApproval: null });
+    const ask = parked ? running.approval : undefined;
+    if (ask) armPlanAsk(ask);
+    else if (s.planApproval) {
+      // A board write for an earlier question may trail a fresh port event.
+      // Wait for the receipt when this window has an answer in flight.
+      const prior = previous?.running.find((run) => run.conversationId === s.activeId);
+      const cleared = !previous || prior?.approval?.requestId === s.planApproval.requestId;
+      if (!running || (cleared && !s.planAnswerPending)) {
+        retirePlanAsk();
+        set(noPlanAsk);
+      }
     }
     // The twin. The worker's slot holds at most one request; the requestId
     // check keeps a card this panel already drew from being rebuilt mid-render.
@@ -1305,10 +1404,12 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * `resetRun`'s list.
    */
   const showConversation = (id: string | null, keepComposer = false) => {
-    const { draft, pastedTexts, collapseDisabled } = get();
+    const { draft, pastedTexts, collapseDisabled, planApproval } = get();
     set({
       ...resetRun(),
-      ...(keepComposer ? { draft, pastedTexts, collapseDisabled } : {}),
+      // A revision belongs to one request. It comes back with that request,
+      // never as a draft reply in a different conversation.
+      ...(keepComposer && !planApproval ? { draft, pastedTexts, collapseDisabled } : {}),
       messages: [],
       activeId: id,
     });
@@ -1351,7 +1452,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     runMode: runModePref.fallback,
     pendingStepId: null,
     planMsgId: null,
-    planApproval: null,
+    ...noPlanAsk,
     elicitation: null,
     planApproved: false,
     recording: false,
@@ -1415,7 +1516,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         // The gate's card follows the board: parked with the ask, settled when
         // the ask comes down — including for a panel the plan_answered
         // broadcast never reached.
-        reconcileParkedAsks(board);
+        reconcileParkedAsks(board, prev);
         // A worker restart resets the board to empty — drop the queued chip
         // the dead queue can never fulfill.
         if (board.running.length === 0 && board.queue.length === 0 && get().queuedRun) {
@@ -1489,6 +1590,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     },
 
     disconnect: () => {
+      settledPlanId = undefined;
+      if (get().planAnswerPending) set({ planAnswerPending: false, planAnswerFailed: true });
       unwatchConversations?.();
       unwatchConversations = null;
       unwatchBoard?.();
@@ -1650,12 +1753,14 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     // whose token left the text drops its content, and the removal disarms the
     // fold for this draft just as folding itself does. Store-side draft writers
     // re-arm it — a recalled text is a fresh draft.
-    setDraft: (text) =>
+    setDraft: (text) => {
       set((st) => {
         const kept = st.pastedTexts.filter((p) => text.includes(p.token));
         const dropped = kept.length < st.pastedTexts.length;
         return { draft: text, pastedTexts: kept, collapseDisabled: dropped || st.collapseDisabled };
-      }),
+      });
+      savePlanDraft();
+    },
     // Folding disarms the fold: the note is a surprise the first time and an
     // obstacle after that. You have seen what a long paste does, so the second
     // one in the same draft is deliberate — it lands in full, and the note
@@ -1706,6 +1811,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
               .join("\n")
           : get().pendingSend;
       post({ type: "stop", runId });
+      retirePlanAsk();
       // Deliberately NOT settleRun: the loop's done event arrives as the worker
       // unwinds and flushes any partial stream into the transcript first.
       set((st) => ({
@@ -1713,36 +1819,25 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         status: "idle",
         runEndedAt: Date.now(),
         pendingStepId: null,
-        planApproval: null,
+        ...noPlanAsk,
         elicitation: null,
         queued: [],
         pendingSend: pending,
       }));
     },
 
-    approvePlan: (allowSite) => {
-      const runId = currentRunId();
-      if (!get().planApproval || !runId) return;
-      post({ type: "plan_approval", runId, approved: true, ...(allowSite ? { allowSite } : {}) });
-      // Approval is the handover: the gate is behind the run, so a dispatched
-      // background run auto-closes.
-      set({ planApproval: null, planApproved: true });
-      // Approval is the handover: from here the run is unattended, so a
-      // background one this panel dispatched takes the panel with it and gets
-      // out of the way. The close waits for the next event — proof the approval
-      // landed. A reject ends the run and a revision parks it again, so neither
-      // closes; and a panel the user opened by hand to answer a parked run
-      // (lastRun is another session's) stays, because closing a window someone
-      // just opened reads as a crash, not as tact.
-      const dispatched = get().lastRun;
-      if (dispatched?.background) schedulePanelClose();
+    setPlanDeferred: (indices) => {
+      const { planApproval, planAnswerPending } = get();
+      if (!planApproval || planAnswerPending || !validDeferredSteps(indices, planApproval)) return;
+      set({ planApproval: { ...planApproval, deferred: [...indices] } });
+      savePlanDraft();
     },
 
-    rejectPlan: () => {
-      const runId = currentRunId();
-      if (!get().planApproval || !runId) return;
-      post({ type: "plan_approval", runId, approved: false });
-      set({ planApproval: null });
+    approvePlan: (allowSite) => answerPlan(true, undefined, allowSite),
+    rejectPlan: () => answerPlan(false),
+    revisePlan: (feedback) => {
+      const note = feedback.trim();
+      if (note) answerPlan(false, note);
     },
 
     answerElicitation: (action, value) => {
@@ -1759,28 +1854,6 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         ...(action === "accept" && value ? { value } : {}),
       });
       set({ elicitation: null });
-    },
-
-    revisePlan: (feedback) => {
-      const runId = currentRunId();
-      if (!get().planApproval || !runId) return;
-      const note = feedback.trim();
-      if (!note) return;
-      // A note on a confirm card declines that one action: no plan comes back,
-      // so no "Revising the plan…" band to wait on.
-      const revising = get().planApproval?.action === undefined;
-      post({ type: "plan_approval", runId, approved: false, feedback: note });
-      // The gate re-arms: the REVISED plan must earn the walk-away back. And
-      // the band switches to "Revising the plan…" until the new card arrives,
-      // so the redraft minutes never read as a swallowed note.
-      set({ planApproval: null, planApproved: false, replanning: revising });
-      // The note is a user message like any other: the transcript shows what
-      // the plan was sent back with, and the next run reads it as history.
-      // Persisted here, drawn from the plan_answered echo — every panel showing
-      // the thread had the card, so every one of them draws the answer, and
-      // only the panel that sent it writes.
-      const id = get().activeId;
-      if (id) void appendMessageTo(id, makeMsg("user", note));
     },
 
     newConversation: () => {

@@ -33,7 +33,13 @@ import {
   toImagePart,
 } from "@/modules/providers/factory";
 import { tokenCost } from "@/modules/providers/pricing";
-import type { StepPayload, PlanApprovalPayload, PlanPayload } from "@/shared/protocol";
+import { isRecord } from "@/shared/types";
+import type {
+  StepPayload,
+  PlanApprovalOutcome,
+  PlanApprovalPayload,
+  PlanPayload,
+} from "@/shared/protocol";
 import { createLogger, truncate } from "@/lib/logger";
 import { i18n, currentLanguageName } from "@/i18n";
 import { loadAgentContext } from "@/modules/memory";
@@ -54,7 +60,8 @@ import {
 import type { RunGroup, ToolResult } from "./tools";
 import type { RunOwner } from "./active-runs";
 import { buildSystemPrompt, buildTaskMessage, buildToolDefs } from "./prompt";
-import { confirmAction } from "./confirm-step";
+import { confirmAction, matchesReviewedClick, sameTarget } from "./confirm-step";
+import { reconcilePlan } from "./plan-review";
 import type { ConfirmAsk } from "./confirm-step";
 import type { PreviousTab, RunMode, SubmitPage } from "./prompt";
 import { COMPACT_SYSTEM } from "./compact";
@@ -98,7 +105,7 @@ const ACTION_TOOLS = new Set([
   "scroll_up",
 ]);
 
-const READ_ONLY_TOOLS = new Set([
+const PAGE_READS = [
   "list_tabs",
   "switch_tab",
   "snapshot",
@@ -107,13 +114,22 @@ const READ_ONLY_TOOLS = new Set([
   "read_network_requests",
   "read_console_messages",
   "screenshot",
-  "skill",
-  "read_history",
-  "ask_user",
-  "done",
-]);
+];
+
+const READ_ONLY_TOOLS = new Set([...PAGE_READS, "skill", "read_history", "ask_user", "done"]);
 
 const GATED_TOOLS = new Set([...ACTION_TOOLS, "schedule_task"]);
+// Page reads remain available for planning. Once a user defers a read step,
+// its first read must wait for the same consent as a navigation or click.
+const STEP_TOOLS = new Set([
+  ...GATED_TOOLS,
+  ...PAGE_READS,
+  "group_tab",
+  "remember",
+  "save_skill",
+  "cancel_schedule",
+  "document",
+]);
 
 export function isGatedTool(name: string): boolean {
   return GATED_TOOLS.has(name) || name.startsWith(MCP_TOOL_PREFIX);
@@ -129,19 +145,13 @@ const cancelledAfterFailure = (name: string) =>
 const CANCELLED_PAGE_CHANGED =
   "The page moved after an earlier action this turn, so the refs you wrote this call with may no longer mean what they did. This call and the rest of the turn did not run. Call snapshot for fresh refs and continue from there.";
 
-export interface PlanApprovalOutcome {
-  approved: boolean;
-  feedback?: string;
-  allowSite?: boolean;
-}
-
 export interface LoopCallbacks {
   onToken?: (text: string) => void;
   onReasoning?: (text: string) => void;
   onStepStart?: (tool: string, args: Record<string, unknown>) => void;
   onStep?: (step: StepPayload) => void;
   onPlan?: (plan: PlanPayload) => void;
-  onApprovedPlanChange?: (steps: string[] | null) => void;
+  onApprovedPlanChange?: (steps: string[] | null, deferred?: number[]) => void;
   onPlanApproval?: (ask: PlanApprovalPayload) => Promise<PlanApprovalOutcome>;
   onInjected?: (id: string, text: string) => void;
   onUsage?: (usage: UsageTick) => void;
@@ -172,6 +182,7 @@ export interface LoopOptions {
   startUrl?: string;
   history?: ChatMessage[];
   standingPlan?: string[];
+  standingDeferred?: number[];
   contextWindow?: number;
   drainInjected?: () => { id: string; text: string }[];
   drainNotices?: () => string[];
@@ -426,6 +437,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     opts.mcp?.tools ?? [],
   );
 
+  const panel = owner === "panel" || owner === undefined;
   const systemPrompt = buildSystemPrompt(
     context,
     currentLanguageName(),
@@ -433,7 +445,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     schedules,
     runSkills.applicable,
     delegateOn,
-    autoApprovePlan,
+    panel || autoApprovePlan,
   );
   const taskMessage = buildTaskMessage(task, initial.pageContent, {
     previousTabs,
@@ -448,6 +460,14 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   let approvedPlan: PlanPayload | null = null;
   let standingApproval: string[] | null = standingPlan ?? null;
   let steeredSincePlan = false;
+  let revising: PlanPayload | null = null;
+  // Only clicks explicitly checked on a review card get a one-use grant.
+  // An empty set still means the user reviewed this run, so site grants no longer apply.
+  let reviewedClicks: Set<string> | undefined;
+  const publish = (plan: PlanPayload) => {
+    callbacks.onPlan?.(plan);
+    callbacks.onApprovedPlanChange?.(plan.steps, plan.deferred);
+  };
   let draftChecked = mode !== "adopted";
   const allowedSites = new Set<string>();
   let lastAsked: string[] | null = standingPlan ?? null;
@@ -467,7 +487,6 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     string,
     { plan: PlanPayload; ask: PlanApprovalPayload; needsApproval: boolean }
   >();
-  const planCardEmittedFor = new Set<string>();
   const pendingConfirmAsks = new Map<string, ConfirmAsk[]>();
   const lastToolResult = new Map<string, ToolResult>();
   const turnLastOp = new Map<string, string>();
@@ -498,10 +517,26 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
 
   const coreTools: Tool[] = toolDefs.map((def) => {
     const isStopping = def.name === "done" || def.name === "ask_user";
+    // Remote MCP tools keep their server's schema and arguments verbatim.
+    const params = def.params;
+    const inputSchema =
+      panel && STEP_TOOLS.has(def.name) && isRecord(params.properties)
+        ? {
+            ...params,
+            properties: {
+              ...params.properties,
+              plan_step: {
+                type: "integer",
+                description:
+                  "Current zero-based plan step. Required while the plan has deferred steps.",
+              },
+            },
+          }
+        : params;
     return defineTool<Record<string, unknown>, unknown>({
       name: def.name,
       description: def.description,
-      inputSchema: { ...def.params, type: "object" as const },
+      inputSchema: { ...inputSchema, type: "object" as const },
       isReadOnly: READ_ONLY_TOOLS.has(def.name),
       timeoutMs: TOOL_TIMEOUT_MS,
       async run(args: Record<string, unknown>, ctx: CoreToolContext) {
@@ -532,7 +567,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
 
         if (!result.ok) {
           log.warn(`tool ${def.name} failed:`, result.error);
-          if (ACTION_TOOLS.has(def.name)) batchCancelled = cancelledAfterFailure(def.name);
+          if (ACTION_TOOLS.has(def.name) || def.name === "plan")
+            batchCancelled = cancelledAfterFailure(def.name);
           throw new Error(result.error ?? i18n.t("errors.failed", { error: "unknown" }));
         }
 
@@ -547,9 +583,10 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
         }
 
         if (def.name === "plan") {
-          const plan = result.data as PlanPayload;
-          if (!planCardEmittedFor.has(operationId)) callbacks.onPlan?.(plan);
-          planCardEmittedFor.delete(operationId);
+          const pending = pendingPlanAsks.get(operationId);
+          pendingPlanAsks.delete(operationId);
+          if (!pending) throw new Error(i18n.t("errors.planGateModel"));
+          const { plan } = pending;
           const decision = ctx.decision as
             | { type: "approve" | "deny"; data?: { revision?: string } }
             | undefined;
@@ -559,7 +596,9 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           steeredSincePlan = false;
 
           if (revision) {
+            revising = plan;
             approvedPlan = null;
+            batchCancelled = i18n.t("plan.revisionNote");
             callbacks.onApprovedPlanChange?.(null);
             return { revision, note: i18n.t("plan.revisionNote") };
           }
@@ -569,8 +608,26 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           } else if (!approvedPlan && standing && plan.steps.length < standing.length) {
             note = i18n.t("plan.shrunkNote", { count: standing.length });
           }
+          revising = null;
+          if (pending.needsApproval) {
+            reviewedClicks = new Set(
+              plan.targets
+                ?.filter(
+                  ({ step }) => !plan.deferred?.includes(step) && !plan.completed?.includes(step),
+                )
+                .map(({ origin, label }) => JSON.stringify([origin, label])),
+            );
+          }
+          const missed = plan.deferred?.find((i) => i < plan.current);
+          if (missed !== undefined) {
+            // The remaining calls were written for a step we cannot enter yet.
+            plan.current = missed;
+            batchCancelled =
+              "You skipped a deferred step. Continue at current and wait for approval.";
+            note = batchCancelled;
+          }
           approvedPlan = plan;
-          callbacks.onApprovedPlanChange?.(plan.steps);
+          publish(plan);
           return note ? { ...plan, note } : plan;
         }
 
@@ -659,6 +716,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     },
     async screenCall(request, screenCtx): Promise<CallVerdict | undefined> {
       if (screenCtx.turn !== batchTurn) {
+        pendingConfirmAsks.clear();
+        pendingPlanAsks.clear();
         batchTurn = screenCtx.turn;
         batchCancelled = null;
         batchPageChanged = false;
@@ -668,6 +727,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
 
       const { name } = request.call;
       const args = request.arguments;
+      if (revising && STEP_TOOLS.has(name)) return { refuse: i18n.t("plan.revisionNote") };
       if (isGatedTool(name) && !approvedPlan) {
         log.warn(`tool ${name} blocked - no approved plan yet`, args);
         const detail = i18n.t("errors.planGateModel");
@@ -679,6 +739,31 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           detail,
         });
         return { refuse: JSON.stringify({ error: detail }) };
+      }
+
+      if (panel && approvedPlan) {
+        const plan = approvedPlan;
+        if (plan.declined?.length && name !== "done" && name !== "ask_user") {
+          return { refuse: i18n.t("errors.stepDeclinedModel", { note: "" }) };
+        }
+        if (
+          isGatedTool(name) &&
+          (plan.current >= plan.steps.length || plan.completed?.includes(plan.current))
+        ) {
+          return { refuse: "No active step. Call plan with the unfinished step before acting." };
+        }
+        if (plan.deferred?.length && name === "delegate") {
+          return { refuse: "Use individual tools so the run can stop at deferred steps." };
+        }
+        if (
+          STEP_TOOLS.has(name) &&
+          (args.plan_step !== undefined || plan.deferred?.length) &&
+          args.plan_step !== plan.current
+        ) {
+          return {
+            refuse: `Use plan_step ${plan.current} for this step. Call plan before moving to another step.`,
+          };
+        }
       }
 
       if (PAGE_STATE_TOOLS.has(name)) {
@@ -706,9 +791,23 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
         const plan = parsePlanPayload(args);
         if (!plan) return false;
         const baseline = approvedPlan !== null || standingApproval !== null;
-        const askNeeded = baseline
-          ? args.deviates_from_approved === true && !steeredSincePlan
-          : !autoApprovePlan;
+        const previous =
+          revising ??
+          approvedPlan ??
+          (standingApproval
+            ? {
+                steps: standingApproval,
+                current: 0,
+                deferred: opts.standingDeferred,
+              }
+            : null);
+        const changed = panel && reconcilePlan(plan, previous);
+        const askNeeded =
+          panel &&
+          (changed ||
+            revising !== null ||
+            (!approvedPlan && !autoApprovePlan) ||
+            (baseline && args.deviates_from_approved === true && !steeredSincePlan));
         const reason =
           baseline && typeof args.deviation_reason === "string" ? args.deviation_reason.trim() : "";
         const ask: PlanApprovalPayload = {
@@ -721,21 +820,55 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
         return askNeeded;
       }
 
-      if (autoApprovePlan && isGatedTool(name)) {
-        const existing = pendingConfirmAsks.get(request.operationId);
-        if (existing) return existing.length > 0;
-        const asks: ConfirmAsk[] = [];
-        if (!draftChecked && TOUCHES_PAGE.has(name)) {
-          draftChecked = true;
-          const draft = await driver.holdsDraft().catch(() => false);
-          if (draft) asks.push({ action: i18n.t("plan.confirmDraft") });
-        }
-        const commit = await confirmAction({ id: request.call.id, name, args }, driver);
-        if (commit && !(commit.site && allowedSites.has(commit.site))) asks.push(commit);
-        pendingConfirmAsks.set(request.operationId, asks);
-        return asks.length > 0;
+      // The SDK checks this operation's policy again between the answer and
+      // dispatch. Recomputing after a yes could erase the question just answered.
+      const existing = pendingConfirmAsks.get(request.operationId);
+      if (existing) return existing.length > 0;
+      const plan = approvedPlan;
+      if (!plan || (!panel && !autoApprovePlan)) return false;
+      const deferred = panel && plan.deferred?.includes(plan.current);
+      const consequential = panel && plan.confirm?.includes(plan.current);
+      const gated = isGatedTool(name);
+      // Reading a page to locate a final click must not prompt twice for that click.
+      if (
+        !gated &&
+        !(deferred && STEP_TOOLS.has(name) && !(consequential && PAGE_READS.includes(name)))
+      )
+        return false;
+      const asks: ConfirmAsk[] = [];
+      if (!draftChecked && TOUCHES_PAGE.has(name)) {
+        draftChecked = true;
+        if (await driver.holdsDraft().catch(() => false))
+          asks.push({ action: i18n.t("plan.confirmDraft") });
       }
-      return false;
+      const commit = await confirmAction(
+        { id: request.call.id, name, args },
+        driver,
+        consequential || deferred,
+      );
+      if (commit) {
+        const key = JSON.stringify([commit.target?.origin, commit.target?.name]);
+        const covered =
+          !deferred &&
+          consequential &&
+          name === "click" &&
+          matchesReviewedClick(plan, commit.target) &&
+          reviewedClicks?.delete(key);
+        if (covered && asks[0]) {
+          // The first question protects an existing draft. Its answer cannot
+          // authorize a different button if the page changed during that wait.
+          asks[0].target = commit.target;
+        } else if (
+          !covered &&
+          (reviewedClicks || deferred || !commit.site || !allowedSites.has(commit.site))
+        ) {
+          asks.push(commit);
+        }
+      } else if (deferred) {
+        asks.push({ action: plan.steps[plan.current]! });
+      }
+      pendingConfirmAsks.set(request.operationId, asks);
+      return asks.length > 0;
     },
     prepareRequest(draft) {
       return {
@@ -764,11 +897,14 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       if (call.call.name === "plan") {
         const pending = pendingPlanAsks.get(call.operationId);
         if (!pending) return { type: "approve" };
-        planCardEmittedFor.add(call.operationId);
-        callbacks.onPlan?.(pending.plan);
         lastAsked = pending.plan.steps;
         const outcome = (await callbacks.onPlanApproval?.(pending.ask)) ?? { approved: true };
         if (signal.aborted) return { type: "stop" };
+        if (outcome.deferred !== undefined) {
+          const deferred = [...new Set(outcome.deferred)].sort((a, b) => a - b);
+          if (deferred.length) pending.plan.deferred = deferred;
+          else delete pending.plan.deferred;
+        }
         if (!outcome.approved) {
           const revision = outcome.feedback?.trim() || undefined;
           if (!revision) {
@@ -784,18 +920,27 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       }
 
       const asks = pendingConfirmAsks.get(call.operationId) ?? [];
-      const base = approvedPlan ?? { steps: [], current: 0 };
-      for (const { action, site } of asks) {
+      const base = approvedPlan;
+      if (!base) return { type: "stop" };
+      const deferred = base.deferred?.includes(base.current);
+      for (const { action, site, target } of asks) {
+        const allowSite = !reviewedClicks && !deferred && site;
         const outcome = (await callbacks.onPlanApproval?.({
           ...base,
           reapproval: false,
           action,
-          ...(site ? { site } : {}),
+          ...(target?.origin ? { actionOrigin: target.origin } : {}),
+          ...(allowSite ? { site: allowSite } : {}),
         })) ?? { approved: true };
         if (signal.aborted) return { type: "stop" };
         if (!outcome.approved) {
           const note = outcome.feedback?.trim();
           log.info(`${call.call.name} declined by user`);
+          if (panel) {
+            base.declined = [base.current];
+            base.completed = base.completed?.filter((i) => i !== base.current);
+            publish(base);
+          }
           callbacks.onStep?.({
             tool: call.call.name,
             summary: i18n.t("errors.stepDeclined"),
@@ -813,7 +958,23 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
             }),
           };
         }
-        if (site && outcome.allowSite) allowedSites.add(site);
+        if (
+          target &&
+          panel &&
+          !(await sameTarget(
+            driver,
+            { id: call.call.id, name: call.call.name, args: call.arguments },
+            target,
+          ))
+        ) {
+          batchCancelled = CANCELLED_PAGE_CHANGED;
+          return { type: "deny", message: CANCELLED_PAGE_CHANGED };
+        }
+        if (allowSite && outcome.allowSite) allowedSites.add(allowSite);
+      }
+      if (deferred) {
+        base.deferred = base.deferred?.filter((i) => i !== base.current);
+        publish(base);
       }
       return { type: "approve" };
     },

@@ -197,7 +197,7 @@ describe("run board targeting", () => {
   it("parks and settles an approval without changing another run", async () => {
     submit("a");
     submit("b");
-    const ask = { steps: ["Send"], current: 0, reapproval: false };
+    const ask = { requestId: "send", steps: ["Send"], current: 0, reapproval: false };
     markRunningAwaiting("a", true, ask);
     await flush();
     expect((await runBoardItem.get()).running.find((run) => run.id === "a")).toMatchObject({
@@ -215,7 +215,7 @@ describe("run board targeting", () => {
   it("keeps one parked ask per run and leaves other runs' asks intact", async () => {
     submit("a");
     submit("b");
-    const gate = { steps: ["Open the console"], current: 0, reapproval: false };
+    const gate = { requestId: "open", steps: ["Open the console"], current: 0, reapproval: false };
     const server = { requestId: "request", message: "Allow access?", serverName: "acme" };
     markRunningAwaiting("a", true, gate);
     markRunningAwaiting("b", true, gate);
@@ -236,7 +236,12 @@ describe("run board targeting", () => {
   it("writes each run's last transition in order", async () => {
     submit("a");
     submit("b");
-    markRunningAwaiting("a", true, { steps: ["Send"], current: 0, reapproval: false });
+    markRunningAwaiting("a", true, {
+      requestId: "send",
+      steps: ["Send"],
+      current: 0,
+      reapproval: false,
+    });
     markRunningTab("a", 7, 3);
     markRunningElicitation("a", { requestId: "r1", message: "Continue?", serverName: "acme" });
     markRunningAwaiting("a", false);

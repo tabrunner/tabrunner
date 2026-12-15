@@ -1,4 +1,6 @@
 import type { BrowserDriver } from "@/modules/browser";
+import type { RefTarget } from "@/modules/browser/snapshot";
+import type { PlanPayload } from "@/shared/protocol";
 import { MCP_TOOL_PREFIX } from "@/modules/mcp";
 import { i18n } from "@/i18n";
 import { createLogger, truncate } from "@/lib/logger";
@@ -13,6 +15,41 @@ const text = (value: unknown): string => (typeof value === "string" ? value.trim
 export interface ConfirmAsk {
   action: string;
   site?: string;
+  target?: RefTarget;
+}
+
+/** A generic Send button, an editable form or a price alone can't prove what will be sent. */
+export function matchesReviewedClick(plan: PlanPayload, target: RefTarget | undefined): boolean {
+  const expected = plan.targets?.find((t) => t.step === plan.current);
+  if (!expected || !target || target.inForm || target.paysByCard) return false;
+  return (
+    expected.origin === target.origin &&
+    plan.steps.indexOf(expected.label) === plan.steps.lastIndexOf(expected.label) &&
+    expected.label === target.name &&
+    expected.label === plan.steps[plan.current] &&
+    // Require an explicit recipient, file name or record identifier, not a verb alone.
+    /(?:\S+@\S+\.\S+|\S+\.[a-zA-Z]{2,8}\b|#\d+\b)/u.test(target.name)
+  );
+}
+
+/** The person may have switched pages or edited the target while the card was open. */
+export async function sameTarget(
+  driver: BrowserDriver,
+  call: ToolCall,
+  before: RefTarget,
+): Promise<boolean> {
+  const now = await driver
+    .describeTarget(call.name === "click" ? text(call.args.ref) : null)
+    .catch(() => null);
+  return (
+    !!now &&
+    now.pageStart === before.pageStart &&
+    now.origin === before.origin &&
+    now.host === before.host &&
+    now.name === before.name &&
+    now.paysByCard === before.paysByCard &&
+    now.inForm === before.inForm
+  );
 }
 
 /**
@@ -34,9 +71,10 @@ export interface ConfirmAsk {
 export async function confirmAction(
   call: ToolCall,
   driver: BrowserDriver,
+  planned = false,
 ): Promise<ConfirmAsk | null> {
   const { name, args } = call;
-  const said = args.commits === true;
+  const said = planned || args.commits === true;
   const intent = text(args.intent);
 
   if (name.startsWith(MCP_TOOL_PREFIX)) {
@@ -74,5 +112,5 @@ export async function confirmAction(
     name === "click"
       ? i18n.t("plan.confirmClick", { target: target?.name || intent || text(args.ref) })
       : i18n.t("plan.confirmKey", { key: text(args.key) });
-  return { action, site: target?.host || undefined };
+  return { action, site: target?.host || undefined, target: target ?? undefined };
 }

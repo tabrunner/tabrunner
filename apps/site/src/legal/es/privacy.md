@@ -31,16 +31,16 @@ proveedor que hayas configurado y los sitios en los que la pongas a trabajar.
   API y, de forma opcional, el modelo preferido) y la **clave de API** que pegas o el **token de
   inicio de sesión** de una suscripción. Las claves y los tokens se guardan localmente para que solo
   tengas que escribirlos una vez.
-- **Historial de chats**: las transcripciones de tus tareas, incluidos el texto que escribes para
-  cada tarea, las respuestas del proveedor y un registro de las acciones de TabRunner. Se conservan
-  los 50 chats más recientes.
+- **Historial de chats**: el texto de tu tarea, las respuestas del proveedor, los planes y las
+  acciones de TabRunner. El plan puede incluir el sitio, los nombres de los botones y los pasos
+  que dejaste para confirmar más tarde o rechazaste. TabRunner guarda los 50 chats más recientes.
 - **Documentos de memoria**: los archivos opcionales `AGENTS.md` (tus instrucciones permanentes) y
   `MEMORY.md` (lo que TabRunner ha aprendido), que aparecen en el panel Configuración → Memoria.
 - **Habilidades**: las recetas opcionales que aparecen en Configuración → Habilidades (nombre,
   descripción, sitios, instrucciones), ya estén escritas a mano, extraídas de un chat o importadas.
 - **Conexiones**: la clave de Jev y, de cada servidor MCP remoto y cada webhook que añadas, la
   dirección y los encabezados de autenticación que guardes.
-- **Preferencias**: el tema y el idioma que elijas.
+- **Preferencias**: el tema, el idioma y si quieres revisar todos los planes en el panel lateral.
 
 ## 2. Qué procesa TabRunner y adónde van los datos
 
@@ -56,8 +56,11 @@ dentro de la página** (para fijar el valor de un campo rebelde o leer algo que 
 leer la **actividad de red y de consola** de la pestaña (direcciones y códigos de estado, nunca el
 contenido de las respuestas). Los resultados de los scripts tienen un tamaño limitado y, antes de
 sumarse al chat, se les quita todo lo que parezca una credencial. Como cualquier otra acción, los
-scripts solo se ejecutan dentro de una tarea que hayas iniciado. Una tarea muestra su plan y
-empieza al momento, salvo que desactives "Empezar las tareas al momento" en Configuración.
+scripts solo se ejecutan dentro de una tarea que hayas iniciado.
+
+**Antes de que revises el plan**, TabRunner envía tu tarea y la primera instantánea de la página
+a tu proveedor para que prepare el plan. El proveedor también ve los cambios que pides, qué pasos
+quieres confirmar en el momento y si has rechazado alguna acción.
 
 **TabRunner nunca envía tus datos a ningún otro lugar.** Esta es la lista completa de destinatarios
 en la red:
@@ -93,11 +96,10 @@ en la red:
 6. **Servidores MCP remotos, solo si añades uno**: Configuración → MCP → Conectar a servidores
    MCP. Cuando empieza una tarea, y cuando pulsas Probar conexión, TabRunner se conecta a cada
    servidor activado para ver qué herramientas ofrece y le envía los encabezados de autenticación
-   que guardaste. Tu modelo solo puede usar esas herramientas después de que digas que sí:
-   TabRunner te pregunta antes de cada llamada, o apruebas todo el plan antes si desactivaste
-   "Empezar las tareas al momento" en Configuración. Cada llamada le
-   envía al servidor lo que tu modelo escribió para ella, que puede incluir texto de la página o del
-   chat. Si un servidor te pregunta algo durante una tarea, tu respuesta va a ese servidor. Lo que
+   que guardaste. En las tareas del panel lateral, TabRunner te pide permiso cada vez que va a
+   usar una herramienta remota, aunque ya hayas aprobado el plan. En cada llamada, el servidor
+   recibe los datos que preparó el modelo. Pueden incluir texto de la página o del chat. Si un
+   servidor te pregunta algo durante una tarea, tu respuesta va a ese servidor. Lo que
    el servidor haga con esos datos depende de quien lo gestione. Sin servidores, o con todos
    desactivados, TabRunner no se conecta a ninguno.
 7. **Tus webhooks, solo si añades uno**: Configuración → Comportamiento → Webhooks. Cuando ocurre
@@ -175,21 +177,30 @@ desarrolladores) recibe nunca tus datos.
 | `storage`                             | Guarda localmente la configuración de los proveedores, el historial y la memoria.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `unlimitedStorage`                    | Evita que el navegador descarte las grabaciones de guías paso a paso. Una tarea documentada guarda una captura de cada paso en la base de datos local de este navegador, y una sola grabación puede ocupar decenas de megabytes. Las imágenes se quedan en el dispositivo y nunca se envían al modelo.                                                                                                                                                                                                                                        |
 | `notifications`                       | Te avisa cuando una tarea en segundo plano termina, falla o se detiene para preguntarte algo mientras el panel está cerrado.                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `alarms`                              | Activaciones periódicas: vuelve a conectar el puente MCP local y mantiene activo el worker durante una tarea larga con el panel cerrado. No ejecuta ninguna tarea ni toca ninguna página.                                                                                                                                                                                                                                                                                                                                                     |
+| `alarms`                              | Inicia las tareas que programaste, vuelve a conectar el puente MCP local y mantiene las tareas largas en marcha con el panel cerrado.                                                                                                                                                                                                                                                                                                                                                     |
 | `declarativeNetRequestWithHostAccess` | Quita el encabezado `Origin` de las llamadas que el propio TabRunner hace al proveedor que hayas configurado. Un inicio de sesión con suscripción (en lugar de una clave de API pegada) se rechaza cuando la solicitud llega con un origen de navegador. La regla solo se aplica a una lista fija de hosts de API de proveedores y solo modifica los encabezados de las solicitudes a esos hosts, nunca los de las páginas que visitas ni los del sitio que se está automatizando. No bloquea nada, no redirige nada y no lee ninguna página. |
 | Permisos de host (`<all_urls>`)       | TabRunner necesita poder navegar por cualquier sitio que le pidas usar, leerlo e interactuar con él. Solo usa este permiso mientras hay una tarea en ejecución.                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## 6. Protecciones
 
-- **Preguntar antes de actuar.** Cuando es el propio modelo de TabRunner el que controla, las
-  acciones con consecuencias (pagar, enviar, eliminar) detienen la ejecución y piden tu confirmación
-  explícita antes de realizarse: en el panel, o a través del cliente que haya iniciado la tarea.
-- **El control directo es la excepción, y se ve.** Un cliente MCP que conectes también puede
-  controlar el navegador paso a paso, sin el modelo de TabRunner de por medio y, por lo tanto, sin
-  esa regla de confirmación, que forma parte del propio prompt de TabRunner. TabRunner no deja que
-  esto pase desapercibido: la página controlada muestra la insignia "TabRunner está controlando esta
-  pestaña", la pestaña muestra el punto ámbar y cada acción queda registrada en un chat de tu
-  historial, con el nombre del cliente que la realizó.
+- **Panel lateral.** Por defecto, los planes empiezan al momento. Si TabRunner prevé una acción
+  como enviar un mensaje, pagar una factura o borrar un archivo, espera a que revises el plan
+  completo antes de empezar. Para revisar todos los planes, ve a Configuración → Comportamiento
+  y desactiva la opción de empezar sin revisión.
+- **Tu aprobación.** Al principio, todos los pasos están marcados. Al aprobar el plan, autorizas
+  los pasos marcados solo para esa tarea. Desmarca un paso para que TabRunner te pida permiso
+  cuando llegue a él. Comprueba el sitio y el nombre del botón antes de aprobar un clic. Si la
+  acción coincide con lo que aprobaste, TabRunner puede pulsar el botón una vez sin volver a
+  preguntar. Si detecta un cambio de destinatario, un pago imprevisto u otro cambio similar, o
+  no puede comprobar que la acción coincide, te pide permiso. La IA puede equivocarse sobre lo
+  que hace un botón.
+- **Tareas programadas.** El panel te pide permiso por separado antes de programar una tarea.
+  Las tareas programadas se ejecutan sin que tengas que volver a revisar el plan.
+- **Clientes MCP.** Las tareas que delegas a través de un cliente empiezan sin que revises el plan
+  en el panel. El cliente debe mostrarte las preguntas de TabRunner y transmitir tus respuestas.
+  Si controla el navegador directamente, no pasa por el modelo ni por las confirmaciones de
+  TabRunner. En ese caso, el propio cliente debe pedirte permiso. TabRunner identifica la pestaña
+  controlada y registra las acciones en el historial del chat con el nombre del cliente.
 - **Nada de vigilancia en segundo plano.** TabRunner solo lee páginas y actúa en ellas mientras se
   ejecuta una tarea que hayas iniciado tú, y solo en las pestañas que usa esa tarea.
 

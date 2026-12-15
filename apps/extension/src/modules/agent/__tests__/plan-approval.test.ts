@@ -160,7 +160,9 @@ describe("runAgentLoop plan approval gate", () => {
       },
     });
 
-    expect(approvals).toEqual([{ steps: ["Go to X", "Read X"], current: 0, reapproval: false }]);
+    expect(approvals).toEqual([
+      { steps: ["Go to X", "Read X"], current: 0, completed: [], reapproval: false },
+    ]);
     expect(calls).toEqual(["navigate"]);
   });
 
@@ -210,10 +212,11 @@ describe("runAgentLoop plan approval gate", () => {
     // The revised list is diffed against the one the user sent back, not against
     // an approved plan there never was — "did it change what I asked?".
     expect(approvals).toEqual([
-      { steps: ["Go to X", "Buy the thing"], current: 0, reapproval: false },
+      { steps: ["Go to X", "Buy the thing"], current: 0, completed: [], reapproval: false },
       {
         steps: ["Go to X", "Read X"],
         current: 0,
+        completed: [],
         reapproval: false,
         previous: ["Go to X", "Buy the thing"],
       },
@@ -314,10 +317,11 @@ describe("runAgentLoop plan approval gate", () => {
     // instead of asking for the whole trip again. And it carries the model's
     // own one-line reason — the card's answer to "what changed?".
     expect(approvals).toEqual([
-      { steps: ["Go to X", "Read X"], current: 0, reapproval: false },
+      { steps: ["Go to X", "Read X"], current: 0, completed: [], reapproval: false },
       {
         steps: ["Go to X", "Buy the thing"],
         current: 1,
+        completed: [],
         reapproval: true,
         previous: ["Go to X", "Read X"],
         deviationReason: "adds buying the thing",
@@ -345,7 +349,9 @@ describe("runAgentLoop plan approval gate", () => {
       },
     });
 
-    expect(approvals).toEqual([{ steps: ["Go to X"], current: 0, reapproval: false }]);
+    expect(approvals).toEqual([
+      { steps: ["Go to X"], current: 0, completed: [], reapproval: false },
+    ]);
   });
 
   it("does not re-ask a replan that answers the user's own mid-run message", async () => {
@@ -403,10 +409,11 @@ describe("runAgentLoop plan approval gate", () => {
     // The steering yes is consumed by the first replan it prompted — a later
     // self-initiated deviation parks on its own.
     expect(approvals).toEqual([
-      { steps: ["Go to X", "Read X", "Wrap up"], current: 0, reapproval: false },
+      { steps: ["Go to X", "Read X", "Wrap up"], current: 0, completed: [], reapproval: false },
       {
         steps: ["Go to X", "Buy the thing"],
         current: 1,
+        completed: [],
         reapproval: true,
         // The silent steering replan never reached the user, so the diff is
         // still against the last list they actually saw.
@@ -432,6 +439,26 @@ describe("runAgentLoop plan approval gate", () => {
     expect(calls).toEqual(["navigate"]);
   });
 
+  it("still reviews every run when automatic starts are off", async () => {
+    const asks: PlanApprovalPayload[] = [];
+    const steps = ["Read the total"];
+    await runAgentLoop({
+      provider: scriptedProvider([[planCall(steps)]]),
+      driver: makeDriver(),
+      task: "continue",
+      standingPlan: steps,
+      autoApprovePlan: false,
+      signal: new AbortController().signal,
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: true };
+        },
+      },
+    });
+    expect(asks).toHaveLength(1);
+  });
+
   it("a standing approval silences an unchanged first plan — but not the gate", async () => {
     const calls: string[] = [];
     const approvals: PlanApprovalPayload[] = [];
@@ -446,6 +473,7 @@ describe("runAgentLoop plan approval gate", () => {
       driver: makeDriver(calls),
       task: "continue",
       signal: new AbortController().signal,
+      autoApprovePlan: true,
       standingPlan: ["Go to X", "Read X"],
       callbacks: {
         onPlanApproval: async (ask) => {
@@ -475,6 +503,7 @@ describe("runAgentLoop plan approval gate", () => {
       driver: makeDriver(),
       task: "go to x",
       signal: new AbortController().signal,
+      autoApprovePlan: true,
       standingPlan: ["Go to X", "Read X"],
       callbacks: {
         onPlanApproval: async (ask) => {
@@ -490,6 +519,7 @@ describe("runAgentLoop plan approval gate", () => {
       {
         steps: ["Go to X", "Buy the thing"],
         current: 1,
+        completed: [],
         reapproval: true,
         previous: ["Go to X", "Read X"],
       },
@@ -509,6 +539,7 @@ describe("runAgentLoop plan approval gate", () => {
       driver: makeDriver(),
       task: "go to x",
       signal: new AbortController().signal,
+      autoApprovePlan: true,
       standingPlan: ["Go to X", "Read X"],
       callbacks: {
         onPlanApproval: async (ask) => {
@@ -570,6 +601,7 @@ describe("runAgentLoop plan approval gate", () => {
       driver: makeDriver(),
       task: "veja se tudo certo",
       signal: new AbortController().signal,
+      autoApprovePlan: true,
       standingPlan: ["Fill the name", "Fill the email", "Check the answers"],
       callbacks: { onPlanApproval: async () => ({ approved: true }) },
     });

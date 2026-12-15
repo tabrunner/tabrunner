@@ -203,9 +203,8 @@ already has the status band (which is why `query_run` re-sends its `driving` eve
 panel that reopened mid-run — the band's tab chip has to be there for the strip to stay
 quiet), the composer's Stop and Esc; our own queued submission has the composer's card.
 
-The system prompt carries a consequential-action policy (paying, sending on the user's
-behalf, deleting, submitting need explicit permission), enforced through the `ask_user`
-tool: the run ends on a question the panel renders as a card, and the answer arrives as
+For a missing detail or a commitment the user did not request, the model calls
+`ask_user`. The run ends on a question the panel renders as a card, and the answer arrives as
 the next message. `choices` are optional and mean something — a few concrete options get
 tappable chips, an open answer (a name, free text) gets none and the composer IS the
 answer field, which the card says outright. **A question in plain prose does not pause
@@ -220,13 +219,12 @@ every surface that relays the question, the MCP bridge included — a client tha
 only the text invents its own wording for options the run is waiting on verbatim.
 
 **The plan is also a gate, not just a checklist.** Action tools (navigate, click, type,
-press_key, scroll) are rejected by the loop until the user approves a plan (`ACTION_TOOLS`
-in `agent/loop.ts` — reads and bookkeeping stay free so the model can look before it
-plans). `switch_tab` is deliberately outside the gate: it changes nothing on any page and
+press_key, scroll) are rejected until the run has an accepted plan (`ACTION_TOOLS` in
+`agent/loop.ts`). The model can look before planning. `switch_tab` is deliberately outside the gate: it changes nothing on any page and
 it is how the agent reaches the page it must read first, which for a run starting
 on the tab it's driving is the normal opening move. `group_tab` rides the same exemption —
 it rearranges the strip, never the page. A turn's calls run with `plan`
-hoisted first (`planFirst`) — models routinely batch the plan with the step it opens with,
+hoisted first (`runFirst`). Models routinely batch the plan with the step it opens with,
 and in wire order that step would bounce off the gate its own approval was about to open.
 A bounced call gets a step row with a `detail`, so the red ✗ opens like every other row
 instead of dead-ending on "Blocked".
@@ -270,135 +268,50 @@ would cancel every "scroll down, then click what I already saw" batch over a ref
 still good. The failure direction elsewhere is conservative: an autocomplete opening
 mid-form-fill costs one extra round trip, never a wrong click.
 
-**Auto-approve (`autoApprovePlan`, on by default, panel runs only).** The first plan opens
-without a card; the gate moves to the action. `runAgentLoop` asks `confirmAction`
-(`agent/confirm-step.ts`) before every gated call, and a yes parks the run on the same
-`onPlanApproval` channel with `PlanApprovalPayload.action` set, so the board, the
-notification and the answer command all work unchanged. Three independent reasons earn a
-card, any one is enough, and none costs a model call: the model's own `commits: true` on
-`click` / `press_key` / `evaluate`; the control's page-side name reading as a commit in the
-user's language (`commit-label.ts`, a folded word list over 17 languages) or a submit
-inside a form with card fields (`describeTarget` in `snapshot-script.ts`, language-free);
-and tools whose effect we cannot see, which always ask: remote MCP tools and
-`schedule_task`. The label check can only add a card, never drop one the model asked for. A
-decline never runs the action, does not end the run, and hands the model the user's typed
-note; `planRejected` stays false for it, so the tab is kept. The plan's `confirm_steps`
-indexes are display only (an outlined "asks first" tag on the checklist, never enforcement).
-`deviates_from_approved` re-asks exactly as before, but only against a baseline: with
-nothing approved yet there is nothing to deviate from. Bridge and schedule runs keep their
-unattended auto-approval and never see these cards. The plan card also used to protect a page
-the user did not want touched, so an **adopted** run (the user's own tab) checks once, before
-the first action that changes that page, whether it holds typed-but-unsent text
-(`pageHoldsDraft`: a non-empty textarea, rich editor or textbox, never a one-line input), and
-asks before touching it. It runs once per run, never on a tab the run opened or a continuation,
-and a commit on the same call still gets its own card. A click or Enter card also carries the
-page's host (`PlanApprovalPayload.site`, from `describeTarget`) and a second button, "Allow on
-this site for this task": the yes comes back with `allowSite`, the loop remembers the host for
-the rest of the run, and that host's commit cards stop (a checkout that takes five "Buy" clicks
-per item asks once). It is per run and per host; MCP tools, `schedule_task` and the draft
-guard never get it, and a different site asks again. The ceiling: a commit the model does not
-flag and whose label is in no list slips through, so the settings copy says so.
+**Review and execution in the panel.** `autoApprovePlan` defaults to true. Routine
+plans start immediately. A plan with `confirm_steps` waits for review first. Turning the
+setting off brings every initial plan to review. `plan` carries a title and up to 20
+steps. `current` says which step the agent is working on, not which ones succeeded.
+`completed_steps` lists results the agent reports it verified. Only old transcripts infer
+progress from the cursor. `PlanSteps.tsx` renders the same rows for review, the live footer
+and the folded history. `Title: instructions` opens in place. Consequences stay visible.
 
-With auto-approve off, the first `plan` call of a run parks the loop on `onPlanApproval`; the panel renders the
-parked proposal as an approve/adjust/reject card (`plan_approval` event + command in
-`shared/protocol.ts`, resolver parked on the `ActiveRun` slot), and a stop answers "no"
-via the abort listener so the loop never hangs. The parked steps are kept on the slot
-beside the resolver, and the ask itself rides the run board (`running.approval`): the
-broadcast arms the panels that hear it, and the board arms every other one — a panel that
-opened, switched threads, or lost the port after the park reconciles its card from storage
-(the same board the band's "waiting for your approval" already comes from), so the
-notification's question can never render without a way to say yes. Answering takes the
-ask back off the board, which settles the card in panels the `plan_answered` broadcast
-never reached. The card is up in **every** panel showing the thread, and any of them can answer it. The
-elicitation twin works the same way — `running.elicitation` parks a server's question on the
-board, and the loop waits on one thing at a time, so parking either ask takes the other down. The
-answer therefore has to travel the same way: `plan_answered` (broadcast from the worker's
-command handler) is what drops the card and settles the walk-away in the windows that did
-not click, which otherwise sat on a settled question for the rest of the run. The panel
-that clicked still disarms its own card first — that local guard is what keeps a
-double-click, or a second window answering a beat late, from resolving the NEXT gate.
-Mid-run replans
-re-ask only when the model says the update deviates from what was approved
-(`deviates_from_approved`, a required arg on the plan call) — and not even then when the
-replan answers the user's own injected mid-run message: their message already approved
-what it asked for, so the loop applies that one replan silently and consumes the
-steering (a later self-initiated deviation asks on its own). The judgment is the plan
-writer's, not a diff's: string equality re-asked on every reworded step, which taught
-users to approve without reading. The flag's own description states the bar: ask again
-only when the new work could cost something the user didn't sign up for (money spent,
-something sent or posted in their name, data deleted or exposed, their data or money
-handed to a service, account, or place the plan never named) — any new page, tab, or
-route toward the same approved end is not a deviation, and dropping work never is:
-doing less cannot exceed the yes already given. A flagged deviation also carries the
-model's own one-line `deviation_reason`, which the card leads with — the user reads
-what the change costs instead of diffing the two lists (a reason sent on a first
-proposal is dropped: with nothing approved yet there is no deviation to explain). The yes is also the conversation's, not the run's. Each
-acceptance is persisted on the conversation's index row (`approvedPlan`, via the
-loop's `onApprovedPlanChange`), and a later run seeds it as `standingPlan`: its first
-plan call re-sends the approved arc with the flag off and is applied without
-re-asking — which is what makes "continue" (typed from any tab) resume instead of
-re-opening a question the conversation already settled. The standing yes is one shot:
-it answers only the run's first plan call, a revision request drops it (so the
-revised list asks fresh rather than riding the old yes), and the gate itself is
-never seeded — every run still needs its own plan call before any action, so the
-model can never act on a run that never planned. Every plan call carries the run's
-whole arc,
-finished steps included — the card is the progress display, so a remainder-only list
-would erase what the run already did; only steps the user cancelled come off. The
-backstop for a model that narrows anyway is the cursor, not a diff: a replan whose
-`current` moves backwards dropped finished steps, so the plan tool's result appends a
-whole-arc note (`plan.narrowedNote`) — the update still lands, since the model is the
-list's one writer and a merged list would put words in its mouth. One run later that
-tell is gone (a fresh run's `approvedPlan` starts null, so no cursor can move
-backwards), so the standing arc is the yardstick instead: a first plan call with fewer
-steps than the arc the conversation approved gets `plan.shrunkNote`. That case is the
-quiet one — the standing yes applies it without a card, so nothing else would show the
-user their plan shrinking.
+The boxes start checked. The user can ask for changes to several steps in one message or
+uncheck a step to be asked before it runs. Sending changes returns `revision` inside the
+plan tool's result, closes the gate and cancels the rest of that batch. The replacement
+always needs a new decision. `reconcilePlan` keeps deferrals only on unchanged, unambiguous
+steps. It asks again if a deferral would disappear or a consequence changes, even when the
+model does not flag `deviates_from_approved`. A plain rejection stops the run. An action
+refusal instead keeps the tab, reports what was declined and lets the agent finish or ask
+for new instructions. It cannot try the action again.
 
-The arc rides into the run in the task message (`standingPlan` in `buildTaskMessage`),
-which is what makes the whole-arc rule followable at all across runs: the replayed
-history deliberately drops plan messages, so without it a continuation writes its plan
-from the last user message alone. "See if it all worked" honestly reads as a four-step
-check — and that fragment replaces the twenty steps the user approved.
+`needsApproval` and `answerNow` in `agent/loop.ts` use the same wait for both cards.
+`plan_step` ties a page operation to the active row while deferrals remain. A cursor jump
+cannot bypass an unanswered row. Jev cannot execute a batch across a pending confirmation.
+The first operation on a deferred step waits even if it is a read. A single-action card
+combines that pause with the actual confirmation when both apply. Remote MCP tools receive
+only their own arguments and still ask before dispatch, as does `schedule_task`.
 
-A re-ask is not the first card again, because the run is already mid-list: the
-`plan_approval` payload carries the cursor (`current`) and the list the user was last
-shown at a gate (`previous`). The card checks and strikes what is already finished, counts
-the remainder, and tags as `new` the steps that were not in the list they last saw — the
-baseline is the last GATED list, not the last approved one, so a revised plan answers "did
-it change what I asked?" rather than diffing against a plan that was never approved. Drawn
-without those, seven identical rows read as a restart of work the user had just watched
-happen. The diff is exact-text membership, not an alignment: a reworded step reads as new
-and a dropped one shows only as a shorter list — over-marking, never a hidden change.
-While the gate is up the footer band drops its plan peek (the card above carries the same
-steps with more on them, and the band keeps what only it has: the amber waiting line, the
-clock, Stop), and the away notification lists only the steps still ahead — one line of
-text has no room to mark anything done.
+`confirmAction` also checks the model's `commits` flag, the control on the page and card
+forms in either panel mode. A checked consequential click can run without a second question
+only once, when the exact site and specific button match the reviewed step. A generic
+button, a form or a different target needs confirmation at the point of action. The page's
+label is evidence, not a guarantee about what the site will do. The worker rechecks the
+target after a wait. Site grants cannot override a reviewed plan or deferred step. A draft
+on an adopted tab has its own check before the first page change. The SDK rechecks the
+policy for the same operation after a decision, so the answer must stay bound to that
+operation until dispatch.
 
-A bare rejection ends the run with `errors.planRejected` as the done
-summary; a rejection WITH feedback is a revision request instead — the note rides back
-inside the plan tool's own result (a separate user message would collide with the
-tool_results turn, which Anthropic forbids), the gate re-arms, and the revised plan is
-asked about again. The note's channel is the composer: a parked gate turns it into the
-answer field (the placeholder says so, like ask_user does), because a queued steer could
-never land — a parked run has no tool boundary ahead — so typed text sends the plan back
-and the card keeps only the one-click verdicts. The gate's arming lives only in panel
-memory, so the worker re-sends it on every `query_run`: port connect, and each panel
-conversation switch. The switch names its conversation on the command, because with a
-panel open in every window the shared slot is whatever the last one of them opened;
-connect leaves it unnamed and the worker falls back to that slot, which is what a panel
-opening now is about to load anyway. A parked approval fires the same away-only OS notification as ask_user
-(`tabrunner-plan`), since the user has usually tabbed away by the time a replan asks
-again. **Parked speaks "waiting", never "working"**: while the loop sits on an answer the
-driven tab's pulsing favicon and badge settle into the still "?" (`waitAgentIndicator` —
-the same language an ask_user wait shows), the run board's entry carries `awaiting`
-(`markRunningAwaiting`) so the widget pill and the panel's RunBoard swap their pulse for
-the same mark, and the panel's status band drops its shimmering verb for a static
-"waiting" line — motion is the "the agent is clicking" signal and a parked run is blocked
-on the human, not clicking. An approve or revise re-raises the working marks; a reject's
-unwind clears them. Bridge runs auto-approve — the MCP client is an AI carrying its own
-consequential-action policy, with no human at its end of the wire to click approve; the
-plan still crosses its event stream.
+`start-run.ts` parks the request on the run board before broadcasting `plan_approval`.
+`answerPlanApproval` accepts only the live panel run and exact request ID, once.
+`plan_answered` goes to all panels and the transcript writer. The pending card survives a
+panel close via the board and `query_run`; a window's unsent edits stay in session storage
+under that question. Closing the panel grants nothing. While waiting, `markRunningAwaiting`
+and `waitAgentIndicator` show a still question mark and `tabrunner-plan` notifies an absent
+user. A continuation gets the full `standingPlan` in `buildTaskMessage` and outstanding
+pauses from conversation metadata, never a permit to repeat a click. Scheduled runs keep
+the consent given at creation. The bridge skips panel review and relays action questions
+to its client.
 
 ### `browser/` — page control and visibility
 

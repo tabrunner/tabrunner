@@ -34,15 +34,17 @@ Two claims a neighboring product cannot copy:
 
 ## Operating Context
 
-- The run workflow: describe a task in the side panel → it shows its plan and starts (or waits for
-  your approval first, by setting) → watch the
-  live plan, current action, token spend and elapsed time → stop with Esc or the Stop button. Runs
-  survive panel close; a notification reports completion, failure, or a question.
-- Guardrails are the product, not a settings page: the plan gate blocks action tools until a plan
-  exists, and by default each step that commits the user (paying, sending, deleting) stops for a
-  yes; with plan approval switched on, the user approves the whole plan first; `ask_user`
-  enforces the consequential-action policy for acts the task never named;
-  a user stop ends a run cleanly (`done`, never an error).
+- In the side panel, plans start by default unless TabRunner identifies an action such as sending,
+  paying or deleting. Then the whole plan waits for review before the first action. Turning off
+  automatic starts in Settings → Behavior makes every panel plan wait.
+- Users can expand step details and request changes to several steps in one message. A revised
+  plan needs fresh approval. Approving authorizes the checked steps for this run. Unchecking a
+  step keeps it in the plan and makes TabRunner ask before doing it, even for a read.
+- Only a matching action can use an approval, once. TabRunner asks at the time if it detects a
+  new or changed commitment or can't verify the target. The model and button labels can mislead.
+- During the task, progress replaces the checkboxes. Only verified steps count as complete.
+  Users can watch the current action, token spend and elapsed time, or stop with Esc or Stop.
+  Closing the panel leaves the task running. Notifications report completion, failure or a question.
 - Distribution: the Chrome Web Store listing is the primary install (**approved 2026-08-15**);
   the GitHub Releases keyed zip (loaded unpacked) is now the fallback. Both install under one ID
   (`ilnohobdcigbmlikjbkdpbkhciephdle`, pinned via manifest `key`) — Chrome refuses to run both, so
@@ -64,13 +66,15 @@ Two claims a neighboring product cannot copy:
 - Memory: the user's `AGENTS.md` and the agent's `MEMORY.md` load into every run — a `## site:`
   section only when the run starts on that site; the `remember` tool and post-run distillation
   maintain them; one toggle stops both halves.
-- Remote MCP + webhooks: TabRunner dials out to remote MCP servers (https; static auth headers)
-  whose tools join every run behind the plan gate — `/mcp` in the panel reports what's connected,
-  and a server that elicits reaches the user as a panel card (declined on unattended runs).
+- Remote MCP + webhooks: TabRunner lists tools from enabled remote MCP servers at task start
+  (HTTPS with saved auth headers). In panel tasks it asks before each remote tool call, even
+  after plan approval. `/mcp` shows what's connected. If a server asks a question, the panel
+  shows it to the user. Unattended runs decline these requests.
   Run events (started/finished/error/ask) POST to user-configured webhooks, fire-and-forget.
 - Scheduled tasks: one-shot, daily, or every-N-minutes (with an optional weekday filter and
-  active-hours window), fired by `chrome.alarms` into the same run queue. Created by asking in the
-  panel — the plan gate is the consent — and reviewed in Settings → Schedules. The agent holds
+  active-hours window), fired by `chrome.alarms` into the same run queue. The panel asks for
+  separate confirmation before creating a schedule. Scheduled runs start without another plan
+  review. Users can manage them in Settings → Schedules. The agent holds
   `schedule_task` and `cancel_schedule`, which is also how it paces itself; a scheduled run may
   only re-time its own schedule, never create new ones, and 20 records / 20 self-reschedules bound
   the unattended spend.

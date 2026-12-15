@@ -1,6 +1,6 @@
 import { createWriteQueue, defineItem } from "@/lib/storage";
 import { createLogger, truncate } from "@/lib/logger";
-import type { ElicitationAsk, PlanApprovalPayload } from "@/shared/protocol";
+import type { ElicitationAsk, PendingPlanApproval } from "@/shared/protocol";
 import { canStartRun, onRunReleased } from "./active-runs";
 import type { ActiveRun, RunOwner } from "./active-runs";
 
@@ -31,7 +31,7 @@ export interface RunningRun {
   tabId?: number;
   windowId?: number;
   awaiting?: boolean;
-  approval?: PlanApprovalPayload;
+  approval?: PendingPlanApproval;
   elicitation?: ElicitationAsk;
   recording?: boolean;
 }
@@ -165,7 +165,7 @@ export function markRunningTab(id: string, tabId: number, windowId?: number): vo
 export function markRunningAwaiting(
   id: string,
   awaiting: boolean,
-  approval?: PlanApprovalPayload,
+  approval?: PendingPlanApproval,
 ): void {
   updateRunning(id, {
     awaiting,

@@ -8,8 +8,7 @@ English text differ, the English text governs.
 
 **The short version:** TabRunner is open-source software you run in your own browser, with your
 own AI provider. There is no TabRunner service to sign up for or depend on. You are responsible
-for what the agent does with your sessions. It asks before consequential actions, but
-supervision is yours.
+for what the agent does with your sessions. Supervise the task even after you approve a plan.
 
 ---
 
@@ -35,9 +34,10 @@ describes; we are not a party to those relationships and don't see the traffic.
 
 ## 4. Your browser, your responsibility
 
-TabRunner acts in _your_ browser, with _your_ logged-in sessions and authority. It is designed
-to stop and ask before consequential actions (paying, sending, deleting, submitting), but that
-guardrail is best-effort, not a guarantee. You are responsible for:
+TabRunner acts in _your_ browser, with _your_ logged-in sessions and authority. In the side panel,
+approving a plan can authorize a payment, message, deletion or form submission without another
+prompt. Uncheck a step to confirm it later. TabRunner may miss what an action will do. There is
+no guarantee it will ask before every such action. You are responsible for:
 
 - supervising runs, especially on accounts that can spend, send, or publish;
 - what the agent does with your accounts, and for complying with the terms of the sites you

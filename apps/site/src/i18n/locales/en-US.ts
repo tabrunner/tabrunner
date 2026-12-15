@@ -90,12 +90,12 @@ export const enUS = {
         body: "The model reads a compact accessibility tree, never raw markup. That means small prompts and stable refs. Passwords and card numbers never leave the page.",
       },
       {
-        title: "Guardrails that hold",
-        body: "Consequential actions (paying, sending, deleting) ask for your confirmation first. Retries ride out provider hiccups, a step budget caps runaways, and Stop actually stops.",
+        title: "Choose when to confirm",
+        body: "By default, a search starts right away. If TabRunner plans to send an email, you review the whole plan first. Ask for changes or approve the checked steps. Uncheck a step and TabRunner will pause there for your approval.",
       },
       {
         title: "Two-way MCP",
-        body: "Claude Code, Claude Desktop or any MCP client can hand TabRunner a task in the same browser, with the same logins, labelled in your history. And it dials out too: remote MCP servers' tools join every run behind the plan gate, and run events can POST to your own webhook.",
+        body: "Claude Code, Claude Desktop or another MCP client can give TabRunner a task in your browser. Your history shows which client sent it. You can also connect remote MCP servers and send task updates to a webhook. In the side panel, TabRunner asks before each remote tool call.",
       },
       {
         title: "No server. At all.",
@@ -110,7 +110,7 @@ export const enUS = {
     mcp: "an MCP client",
     extension: "tabrunner",
     provider: "your provider",
-    gate: "guardrails",
+    gate: "confirmation",
     page: "the page",
     relay: "a relay server",
     legAsk: "the ask / the plan",
@@ -220,7 +220,7 @@ export const enUS = {
       provider:
         "When you delegate a task, the extension uses your chosen AI provider and that provider's charges apply. Direct browser tools do not need a provider configured in TabRunner; the MCP client supplies its own model. Provider credentials stay between the extension and the provider.",
       direct:
-        "Delegated tasks use TabRunner's approval rules. Direct <code>browser_*</code> tools bypass its model, so the calling client must ask you before paying, sending, deleting or submitting anything.",
+        "Tasks you delegate through MCP skip the side panel's plan review. TabRunner sends any questions to your client. Direct <code>browser_*</code> tools bypass TabRunner's model, so the client itself must ask you before making a payment, sending a message, deleting something or submitting a form.",
     },
     developers: {
       title: "For developers",
@@ -278,7 +278,7 @@ export const enUS = {
       },
       confirm: {
         q: "Will it pay, send or delete without asking?",
-        a: "When you delegate a task, TabRunner's rules tell its model to ask before paying, sending, deleting or submitting. The client must show you each question and return your answer, not approve for you. Direct browser tools bypass that model, so the calling client must ask for your permission itself. Connect only clients you trust and review their work.",
+        a: "In the side panel, you approve the checked steps. Uncheck a step to decide later. If a button just says “Send”, TabRunner can't verify the recipient and asks again. If TabRunner detects a payment or similar action in a task you delegate through MCP, the client must show you the question and wait for your answer. In direct control, the client must ask you itself. The AI can misread a button. Watch any task where a mistake would be hard to undo.",
       },
       stop: {
         q: "How do I stop a run?",

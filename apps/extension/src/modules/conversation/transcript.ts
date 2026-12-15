@@ -15,6 +15,20 @@ function makeMsg(role: Message["role"], content: string, extra?: Partial<Message
   return { id: crypto.randomUUID(), role, content, timestamp: Date.now(), ...extra };
 }
 
+/** Each update is a complete snapshot. Keep the row's identity, never a prior version's choices. */
+export function planMessage(
+  { type: _type, ...plan }: Extract<Event, { type: "plan" }>,
+  previous?: Message,
+): Message {
+  return {
+    id: previous?.id ?? crypto.randomUUID(),
+    role: "plan",
+    content: "",
+    timestamp: previous?.timestamp ?? Date.now(),
+    ...plan,
+  };
+}
+
 /** Case/whitespace/trailing-punctuation-blind equality — enough to spot a
  * summary repeating streamed prose verbatim. Deliberately conservative: a
  * dedup that swallows a genuinely different summary re-creates the silence. */
@@ -70,7 +84,7 @@ export class TranscriptWriter {
   private reasoningStartedAt: number | null = null;
   private lastAssistant?: Message;
   /** The plan card, remembered so updates rewrite it instead of stacking copies. */
-  private planMsg: Message | null = null;
+  private planMsg?: Message;
   /** The run's real steps, so an interrupted run can still leave a progress note. */
   private progressSteps: ProgressStep[] = [];
   /** Constructed at run launch — the summary's start line. */
@@ -275,25 +289,25 @@ export class TranscriptWriter {
         this.flushReasoning();
         this.flushStreaming();
         this.lastAssistant = undefined;
-        const plan = { steps: event.steps, current: event.current, confirm: event.confirm };
-        if (this.planMsg) {
-          // Rewritten in place — a new copy on every completed step would bury the card.
-          this.planMsg = { ...this.planMsg, ...plan };
-          this.replace(this.planMsg);
-        } else {
-          this.planMsg = makeMsg("plan", "", plan);
-          this.append(this.planMsg);
-        }
+        const message = planMessage(event, this.planMsg);
+        if (this.planMsg) this.replace(message);
+        else this.append(message);
+        this.planMsg = message;
         break;
       }
 
-      case "injected":
-        // The loop consumed a queued message — it becomes a real transcript entry.
+      case "plan_answered":
+      case "injected": {
+        // Only accepted feedback is part of the conversation. A panel may
+        // have closed or lost the race to another window by now.
+        const text = event.type === "injected" ? event.text : event.feedback;
+        if (!text) break;
         this.flushReasoning();
         this.flushStreaming();
         this.lastAssistant = undefined;
-        this.append(makeMsg("user", event.text));
+        this.append(makeMsg("user", text));
         break;
+      }
 
       case "usage":
         // Running totals, not a delta — the event carries the run's whole

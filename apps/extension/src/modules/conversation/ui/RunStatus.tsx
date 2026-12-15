@@ -2,13 +2,12 @@ import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { boardQuestionHere, boardRunHere, bridgeRunHere, useConversationStore } from "./store";
 import { DrivenTabChip } from "./DrivenTabChip";
-import { PlanMark } from "./PlanMark";
+import { livePlan, PlanProgress } from "./PlanSteps";
 import { ContextGauge } from "./ContextGauge";
 import { usageParts } from "../usage-parts";
 import { useNow, useQueueBusy } from "./hooks";
 import { TipLine } from "@/modules/tips/ui";
 import { Button } from "@/components/Button";
-import { ChevronRightIcon } from "@/components/Icon";
 import type { BridgeActive } from "@/shared/protocol";
 import { EFFORT_LABEL_KEYS } from "@/modules/providers/types";
 import { formatDuration } from "@/lib/format";
@@ -25,7 +24,7 @@ export function RunStatus() {
   const bridgeActive = useConversationStore(bridgeRunHere);
   // Selecting only the plan message (reference-stable until rewritten) keeps
   // this bar from re-rendering on every unrelated message churn mid-run.
-  const plan = useConversationStore((s) => s.messages.findLast((m) => m.role === "plan"));
+  const plan = useConversationStore(livePlan);
   // Parked states: a mid-run plan approval keeps the run open but blocked on
   // the user; an ask_user ends it with the question still open. Both speak
   // "waiting", never the working shimmer/pulse.
@@ -201,7 +200,6 @@ export function RunStatus() {
         {/* The tab the work happened on, named — same row and same chip the live
             band wears, so the run's target doesn't vanish the moment it ends. */}
         <DrivenTabChip tab={lastTab} />
-        {plan?.steps && <PlanPeek steps={plan.steps} current={plan.current ?? 0} />}
         {/* Bottom row: what answered on the left (the wire id, honest over a
             marketing name, effort appended when set), the gauge on the right —
             the number is what you read LAST, after the outcome and the
@@ -330,7 +328,9 @@ export function RunStatus() {
           carries the same steps WITH what's done and what changed, and a second
           copy of them 40px below is the clutter that made the ask hard to read.
           The band keeps what only it has — the amber status, the clock, Stop. */}
-      {plan?.steps && !planInCard && <PlanPeek steps={plan.steps} current={plan.current ?? 0} />}
+      {plan?.steps && !planInCard && !replanning && (
+        <PlanProgress key={plan.id} plan={plan} live parked={parked} />
+      )}
       {/* What the run has spent (left) beside how full the chat is (right), one
           row, so the two numbers that look alike are read together: the spend
           counts the chat again on every step. Same corner as the settled
@@ -347,67 +347,10 @@ export function RunStatus() {
       </div>
       {/* The working band is the one place the user watches while waiting —
           Claude Code's spinner-tip slot; idle/composer gets the same line. */}
-      {!queueBusy && <TipLine className="text-brand-800/60 dark:text-brand-200/50" />}
+      {!queueBusy && !awaiting && !plan && (
+        <TipLine className="text-brand-800/60 dark:text-brand-200/50" />
+      )}
     </div>
-  );
-}
-
-/** How many plan rows the footer shows — the full card lives in the transcript. */
-const PEEK_ROWS = 4;
-
-const PEEK_WRAP =
-  "flex flex-col gap-0.5 pl-[1.125rem] text-xs text-brand-800/80 dark:text-brand-200/70";
-
-/**
- * A window onto the checklist: the step just finished (for orientation), the
- * one in flight, and what comes next. When the plan is bigger than the window,
- * the counts line stands in for the hidden rows instead of pretending the list
- * is short — and doubles as the handle that unfolds them here, where the eye
- * already is. Only then: with nothing hidden the window IS the plan, so it
- * stays inert rather than promising an expansion that would change nothing.
- * Expanded rows wrap (you opened them to read them) and scroll past ten, so a
- * twenty-step plan can never push the transcript off the panel.
- */
-function PlanPeek({ steps, current }: { steps: string[]; current: number }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const done = Math.min(current, steps.length);
-  const from = Math.max(0, current - 1);
-  const peek = steps.slice(from, from + PEEK_ROWS);
-  const hidden = steps.length - peek.length;
-  const offset = open ? 0 : from;
-
-  const rows = (open ? steps : peek).map((step, j) => {
-    const i = offset + j;
-    return (
-      <div
-        key={i}
-        className={
-          i === current ? "flex items-start gap-1.5 font-medium" : "flex items-start gap-1.5"
-        }
-      >
-        <PlanMark index={i} current={current} />
-        <span className={open ? "min-w-0" : "truncate"}>{step}</span>
-      </div>
-    );
-  });
-
-  if (hidden === 0) return <div className={PEEK_WRAP}>{rows}</div>;
-
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      title={t("plan.peekToggle")}
-      onClick={() => setOpen((v) => !v)}
-      className={`${PEEK_WRAP} cursor-pointer text-left hover:text-brand-900 dark:hover:text-brand-100`}
-    >
-      <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto">{rows}</div>
-      <div className="flex items-center gap-1 opacity-70">
-        <ChevronRightIcon className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-        {t("plan.peekMore", { done, pending: steps.length - done })}
-      </div>
-    </button>
   );
 }
 

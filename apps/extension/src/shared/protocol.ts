@@ -52,14 +52,7 @@ export type Command =
    * `feedback` turns a "no" into a revision request: the run stays alive, the
    * model replans with the changes, and the revised plan is asked about again.
    */
-  | {
-      type: "plan_approval";
-      runId: string;
-      approved: boolean;
-      feedback?: string;
-      /** On a yes to a confirm card: stop asking about this site for the rest of the task. */
-      allowSite?: boolean;
-    }
+  | ({ type: "plan_approval"; runId: string; requestId: string } & PlanApprovalOutcome)
   /**
    * The user answered a remote server's elicitation request mid-tool-call —
    * `value` carries the form fields it asked for, or a bare decline. Resolves
@@ -156,17 +149,24 @@ export interface DrivingPayload {
 
 /** The agent's checklist — replaces the previous one rather than appending. */
 export interface PlanPayload {
+  title?: string;
   steps: string[];
-  /** 0-based; equals steps.length once every step is finished. */
+  /** Zero-based cursor, not evidence that earlier steps succeeded. */
   current: number;
-  /** Indexes of steps the model expects to commit the user (pay, send, delete).
-   *  The card draws them apart; the run asks again at the action itself. */
+  /** Verified results. Only old transcripts infer progress from the cursor. */
+  completed?: number[];
+  /** Consequences the model predicts, never permission to execute. */
   confirm?: number[];
+  /** Exact controls the user can inspect and approve in the plan. */
+  targets?: { step: number; origin: string; label: string }[];
+  /** User decisions, never taken from model output. */
+  deferred?: number[];
+  declined?: number[];
 }
 
 /**
  * A plan parked on the user's yes. A re-ask is the hard case: the run is already
- * mid-list, so the card has to say what is DONE (`current`) and what CHANGED
+ * mid-list, so the card has to show what is done (`completed`) and what changed
  * (`previous`) — without both it reads as a restart of work the user watched
  * happen.
  */
@@ -183,8 +183,44 @@ export interface PlanApprovalPayload extends PlanPayload {
   /** Set when the run is parked on one action that commits the user, not on a
    *  plan. The card names it and asks for a yes to that action only. */
   action?: string;
+  /** Displayed even when the answer can apply only to this action. */
+  actionOrigin?: string;
   /** The site the action is on, when "allow on this site" is on offer. */
   site?: string;
+}
+
+export interface PlanApprovalOutcome {
+  approved: boolean;
+  feedback?: string;
+  deferred?: number[];
+  /** Only available on an action card offering a site grant. */
+  allowSite?: boolean;
+}
+
+/** A run may ask more than once, including several times on the same step. */
+export interface PendingPlanApproval extends PlanApprovalPayload {
+  requestId: string;
+}
+
+export function validDeferredSteps(
+  indices: unknown,
+  ask: PendingPlanApproval,
+): indices is number[] {
+  if (ask.action !== undefined || !Array.isArray(indices) || indices.length > ask.steps.length)
+    return false;
+  const unique = new Set<unknown>(indices);
+  return (
+    unique.size === indices.length &&
+    [...unique].every(
+      (i) =>
+        typeof i === "number" &&
+        Number.isInteger(i) &&
+        i >= 0 &&
+        i < ask.steps.length &&
+        !ask.completed?.includes(i) &&
+        !ask.declined?.includes(i),
+    )
+  );
 }
 
 /**
@@ -232,16 +268,16 @@ export type Event =
   | { type: "step_start"; tool: string; args?: Record<string, unknown> }
   | ({ type: "step" } & StepPayload)
   | ({ type: "plan" } & PlanPayload)
-  | ({ type: "plan_approval" } & PlanApprovalPayload)
+  | ({ type: "plan_approval" } & PendingPlanApproval)
   /**
    * The gate was answered — by whichever panel clicked. The card is armed in
    * every panel showing the thread, so the answer has to reach every one of
    * them too: without this the windows that did not click keep a prompt for a
    * question already settled, which is what a second window used to show for
-   * the rest of the run. `feedback` is a revision's note, rendered wherever the
-   * card was (the panel that sent it persists it — this only draws it).
+   * the rest of the run. The worker records accepted feedback once and each
+   * panel draws it in place of the question.
    */
-  | { type: "plan_answered"; approved: boolean; feedback?: string }
+  | { type: "plan_answered"; requestId: string; approved: boolean; feedback?: string }
   /** A remote MCP server asked the user for input mid-tool-call. Parked until
    *  an elicitation_result — the twin of the plan-approval card. */
   | ({ type: "elicitation" } & ElicitationAsk)

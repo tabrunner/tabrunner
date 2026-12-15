@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { boardQuestionHere, runsHere, useConversationStore, retryTargetFrom } from "./store";
 import { Markdown } from "./Markdown";
-import { AsksFirstTag, PlanMark } from "./PlanMark";
+import { livePlan, PlanProgress } from "./PlanSteps";
+import { PlanApprovalCard } from "./PlanApprovalCard";
 import { ElicitationCard } from "./ElicitationCard";
 import { groupBursts, type Burst } from "./bursts";
 import { useEngine, useNow } from "./hooks";
@@ -311,242 +312,6 @@ function QuestionCard({ msg, onAnswer }: { msg: Message; onAnswer?: (text: strin
         </span>
       </div>
     </div>
-  );
-}
-
-/**
- * The run is parked on a decision: the plan the agent wants to execute. This is
- * the safety gate — nothing that changes the browser runs until the user says
- * yes, and a mid-run replan that deviates from what was approved asks again.
- * Rendered at the transcript's live edge, where the eye already is; answering
- * it resumes or ends the run, so the card itself is never persisted.
- */
-function PlanApprovalCard({
-  steps,
-  current,
-  previous,
-  reapproval,
-  deviationReason,
-  confirm,
-  action,
-  site,
-  onApprove,
-  onReject,
-}: {
-  steps: string[];
-  current: number;
-  /** The list the user was shown at the last gate — what this one is diffed against. */
-  previous?: string[];
-  reapproval: boolean;
-  /** The model's own line for why it's asking again — re-asks it flagged only. */
-  deviationReason?: string;
-  /** Steps that stop and ask when the run reaches them. */
-  confirm?: number[];
-  /** Set when the run is parked on one action, not on a plan. */
-  action?: string;
-  /** Set on a click or Enter card: the site "allow for this task" would cover. */
-  site?: string;
-  onApprove: (allowSite?: boolean) => void;
-  onReject: () => void;
-}) {
-  const { t } = useTranslation();
-  // The card carries only the one-click verdicts. The note channel is the
-  // composer: typed text at the gate sends the plan back (ChatInput's
-  // parkedAtPlan), the same way an unanswered ask_user turns it into the
-  // answer field — one input surface per wait, not two.
-  const done = Math.min(current, steps.length);
-  if (action !== undefined) {
-    // One action, not a plan: the checklist stays in the footer, and the card
-    // holds what is about to happen and the step it belongs to. The sentence
-    // is the card; the verdicts name it ("Allow"), they don't re-ask the plan.
-    const step = steps[done];
-    return (
-      <div className="flex max-w-[85%] flex-col gap-2 self-start rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 dark:border-brand-900 dark:bg-brand-950/60">
-        <div className="text-sm font-medium text-neutral-800 dark:text-neutral-100">
-          {t("plan.confirmTitle")}
-        </div>
-        <p className="text-xs break-words text-neutral-800 dark:text-neutral-100">{action}</p>
-        {step && (
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            {t("plan.confirmStep", { step })}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => onApprove()}>
-            {t("plan.confirmAllow")}
-          </Button>
-          {site && (
-            <Button size="sm" variant="outline" onClick={() => onApprove(true)}>
-              {t("plan.confirmAllowSite", { site })}
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={onReject}>
-            {t("plan.confirmDecline")}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  // A mid-run re-ask is about the rest of the route, not the whole trip: the
-  // steps the run already finished carry the live card's own check and strike,
-  // so the list reads as "here is what's left" instead of a restart. Before the
-  // first yes nothing has run, so nothing is marked — and no step is ever in
-  // flight while the gate is up, which is why the cursor sits at `done`, not on
-  // a gold chevron the run isn't working.
-  const marked = done > 0 ? done : -1;
-  // What is actually being asked: the steps that weren't in the list the user
-  // last saw. Everything else drops to muted, so a seven-step re-ask reads as
-  // the one line that changed.
-  //
-  // ponytail: exact-text membership, no alignment. The ceiling is that a
-  // reworded step reads as new and a dropped one shows only as a shorter list
-  // — a real diff (LCS) is the upgrade if that ever misleads.
-  const before = previous ? new Set(previous) : null;
-
-  return (
-    <div className="flex max-w-[85%] flex-col gap-2 self-start rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 dark:border-brand-900 dark:bg-brand-950/60">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <div className="text-sm font-medium text-neutral-800 dark:text-neutral-100">
-          {t(reapproval ? "plan.reapprovalTitle" : "plan.approvalTitle")}
-        </div>
-        {done > 0 && (
-          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-            {t("plan.peekMore", { done, pending: steps.length - done })}
-          </span>
-        )}
-      </div>
-      {/* The model's own answer to "what changed?" — sits between the question
-          (the title) and the evidence (the list), so the user reads the cost
-          before diffing steps. The list's "new" chips still back it up. */}
-      {deviationReason && (
-        <p className="text-xs text-neutral-600 dark:text-neutral-300">
-          <span className="font-medium text-neutral-700 dark:text-neutral-200">
-            {t("plan.deviationWhy")}
-          </span>{" "}
-          {deviationReason}
-        </p>
-      )}
-      <ol className="flex flex-col gap-0.5 text-xs text-neutral-600 dark:text-neutral-300">
-        {steps.map((step, i) => {
-          const isNew = before !== null && i >= done && !before.has(step);
-          return (
-            <li key={i} className="flex items-start gap-1.5">
-              {/* PlanMark's dot for what's ahead, never a typeface ○, so the card
-                  speaks the live plan's language. */}
-              <PlanMark index={i} current={marked} />
-              <span
-                className={
-                  i < done
-                    ? "text-neutral-400 line-through dark:text-neutral-500"
-                    : isNew
-                      ? "font-medium text-neutral-800 dark:text-neutral-100"
-                      : before !== null
-                        ? "text-neutral-500 dark:text-neutral-400"
-                        : ""
-                }
-              >
-                {step}
-                {isNew && (
-                  <span className="ml-1.5 align-[1px] text-[10px] font-medium tracking-wide text-neutral-500 uppercase dark:text-neutral-400">
-                    {t("plan.stepNew")}
-                  </span>
-                )}
-                {confirm?.includes(i) && i >= done && <AsksFirstTag />}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="flex gap-2">
-        <Button size="sm" onClick={() => onApprove()}>
-          {t("plan.approve")}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onReject}>
-          {t("plan.reject")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * The agent's checklist. Collapsed it shows only the step in flight, which is
- * the one thing you want while it works; expanded it shows the whole route so
- * you can tell early that the agent misread the task and stop it. Once the run
- * ends there is no "in flight" anymore — the card stays open so the plan does
- * not vanish into a one-line summary. E folds/unfolds every card at once
- * (plansOpen from Transcript); a summary click folds back into local control.
- */
-function PlanCard({
-  steps,
-  current,
-  confirm,
-  settled,
-  plansOpen,
-}: {
-  steps: string[];
-  current: number;
-  /** Steps that stop and ask when the run reaches them. */
-  confirm?: number[];
-  settled?: boolean;
-  /** Global E-toggle — null leaves the card to its own default. */
-  plansOpen: boolean | null;
-}) {
-  const { t } = useTranslation();
-  const done = Math.min(current, steps.length);
-  const active = settled ? undefined : steps[current];
-  // What the card would do on its own: the global E-toggle when pressed,
-  // otherwise open when settled / no step in flight. A summary click overrides
-  // until the auto state moves again (render-time adjustment, no effect).
-  const auto = plansOpen ?? (settled || !active);
-  const [clicked, setClicked] = useState<boolean | null>(null);
-  const [prevAuto, setPrevAuto] = useState(auto);
-  if (auto !== prevAuto) {
-    setPrevAuto(auto);
-    setClicked(null);
-  }
-  const open = clicked ?? auto;
-
-  return (
-    <details
-      open={open}
-      onToggle={(e) => setClicked(e.currentTarget.open)}
-      className="group max-w-[85%] self-start rounded-lg border border-neutral-200 px-3 py-1.5 text-xs dark:border-neutral-700"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none">
-        <ChevronRightIcon className="shrink-0 text-neutral-400 transition-transform group-open:rotate-90 dark:text-neutral-500" />
-        <span className="font-medium text-neutral-700 dark:text-neutral-200">
-          {t("plan.title")}
-        </span>
-        <span className="text-neutral-500 dark:text-neutral-400">
-          {t("plan.progress", { done, total: steps.length })}
-        </span>
-        {active && (
-          <span className="truncate text-neutral-500 dark:text-neutral-400">· {active}</span>
-        )}
-      </summary>
-      <ol className="mt-1 flex flex-col gap-0.5">
-        {/* The strike belongs to the label, not the row — on the row it drew
-            straight through the check mark that says the step succeeded. */}
-        {steps.map((step, i) => (
-          <li key={i} className="flex items-start gap-1.5">
-            <PlanMark index={i} current={current} />
-            <span
-              className={
-                i < current
-                  ? "text-neutral-400 line-through dark:text-neutral-500"
-                  : i === current
-                    ? "font-medium text-neutral-800 dark:text-neutral-100"
-                    : "text-neutral-500 dark:text-neutral-400"
-              }
-            >
-              {step}
-              {confirm?.includes(i) && i >= current && <AsksFirstTag />}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </details>
   );
 }
 
@@ -936,8 +701,6 @@ const MessageBubble = memo(function MessageBubble({
   showReasoningOn,
   onToggleReasoning,
   showTab,
-  planSettled,
-  plansOpen,
 }: {
   msg: Message;
   activeProvider?: ProviderConfig;
@@ -951,10 +714,6 @@ const MessageBubble = memo(function MessageBubble({
   onToggleReasoning: () => void;
   /** The conversation spans more than one tab, so user messages name theirs. */
   showTab: boolean;
-  /** The run has ended — plan cards stay open instead of collapsing to a summary. */
-  planSettled?: boolean;
-  /** The E-toggle's target state for every plan card — null leaves each to its default. */
-  plansOpen: boolean | null;
 }) {
   const { t } = useTranslation();
   switch (msg.role) {
@@ -997,15 +756,7 @@ const MessageBubble = memo(function MessageBubble({
     case "artifact":
       return msg.artifact ? <ArtifactCard artifact={msg.artifact} /> : null;
     case "plan":
-      return msg.steps?.length ? (
-        <PlanCard
-          steps={msg.steps}
-          current={msg.current ?? 0}
-          confirm={msg.confirm}
-          settled={planSettled}
-          plansOpen={plansOpen}
-        />
-      ) : null;
+      return msg.steps?.length ? <PlanProgress plan={msg} /> : null;
     case "error": {
       const signedIn = Boolean(activeProvider?.auth);
       // The data-policy gate is its own ending: the consent page is the fix,
@@ -1110,7 +861,8 @@ export function MessageList() {
   const messages = useConversationStore((s) => s.messages);
   const streamingText = useConversationStore((s) => s.streamingText);
 
-  if (messages.length === 0 && !streamingText) {
+  const hasApproval = useConversationStore((s) => s.planApproval !== null);
+  if (messages.length === 0 && !streamingText && !hasApproval) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
         {/* The tagline, drawn: the comet parked at the head of a route it hasn't
@@ -1298,8 +1050,7 @@ function Transcript() {
   const sendTask = useConversationStore((s) => s.sendTask);
   const question = useConversationStore(boardQuestionHere);
   const planApproval = useConversationStore((s) => s.planApproval);
-  const approvePlan = useConversationStore((s) => s.approvePlan);
-  const rejectPlan = useConversationStore((s) => s.rejectPlan);
+  const activePlan = useConversationStore(livePlan);
   // The remote server's question — parked like the gate above it, answered by
   // the same hand.
   const elicitation = useConversationStore((s) => s.elicitation);
@@ -1326,7 +1077,8 @@ function Transcript() {
     // model's language ("call read_history…") and would read as the agent
     // talking past the user. Filtered here, before grouping, so nothing
     // downstream — bursts, the ask gate, the newest-error retry — ever counts one.
-    const visible = stored.filter((m) => !m.internal);
+    // The review or the live footer already owns this plan. It reappears here on settle.
+    const visible = stored.filter((m) => !m.internal && m !== activePlan);
     return {
       messages: visible,
       hasLiveStep: visible.some((m) => m.live),
@@ -1338,18 +1090,16 @@ function Transcript() {
       // is noise.
       multiTab:
         new Set(visible.flatMap((m) => (m.role === "user" && m.tab ? [m.tab.url] : []))).size > 1,
-      hasPlan: visible.some((m) => m.role === "plan" && m.steps?.length),
+      hasPlan: !!activePlan || visible.some((m) => m.role === "plan" && m.steps?.length),
     };
-  }, [stored, live, question]);
+  }, [stored, live, question, activePlan]);
 
   // `end` is "unseen content below the viewport" — the old !stuck: true once
   // the reader scrolls off the live edge, so the pill shows exactly then.
   const { end: offEnd } = useMessageScrollerScrollable();
   const { scrollToEnd } = useMessageScroller();
 
-  // E unfolds every plan card (all steps) and folds them back. null means each
-  // card follows its own default: current step only mid-run, open once settled.
-  const [plansOpen, setPlansOpen] = useState<boolean | null>(null);
+  // One shortcut for the current plan in the footer and any older plans in history.
   useEffect(() => {
     if (!hasPlan) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1363,12 +1113,13 @@ function Transcript() {
         return;
       if (e.target instanceof HTMLElement && e.target.closest("input,textarea,[contenteditable]"))
         return;
-      // First press counters the live default: expand mid-run, compact once settled.
-      setPlansOpen((v) => !(v ?? !live));
+      const plans = document.querySelectorAll<HTMLDetailsElement>("details[data-plan]");
+      const expand = [...plans].some((plan) => !plan.open);
+      for (const plan of plans) plan.open = expand;
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasPlan, live]);
+  }, [hasPlan]);
 
   // Where the rendered transcript starts. A compaction is the natural seam —
   // the summary already stands for everything above it — and a very long
@@ -1467,8 +1218,6 @@ function Transcript() {
                   showReasoningOn={showReasoningOn}
                   onToggleReasoning={toggleReasoning}
                   showTab={multiTab}
-                  planSettled={!live}
-                  plansOpen={plansOpen}
                   onRetry={
                     // Only the retryable error offers it — see retryErrorId.
                     item.msg.role === "error" && item.msg.id === retryErrorId ? retry : undefined
@@ -1481,23 +1230,10 @@ function Transcript() {
           )}
           <CompactingRow />
           <LiveReasoning show={showReasoningOn} onToggle={toggleReasoning} />
+          <LiveText running={live} />
           {planApproval && (
-            // `settle` rather than `arrive`: this is a discrete object asking for
-            // a decision, not another line of transcript, and it should read as
-            // one — it comes in from slightly under size instead of flowing up.
-            <MessageScrollerItem className="settle">
-              <PlanApprovalCard
-                steps={planApproval.steps}
-                current={planApproval.current}
-                previous={planApproval.previous}
-                reapproval={planApproval.reapproval}
-                deviationReason={planApproval.deviationReason}
-                confirm={planApproval.confirm}
-                action={planApproval.action}
-                site={planApproval.site}
-                onApprove={approvePlan}
-                onReject={rejectPlan}
-              />
+            <MessageScrollerItem className="settle mt-auto">
+              <PlanApprovalCard key={planApproval.requestId} plan={planApproval} />
             </MessageScrollerItem>
           )}
           {elicitation && (
@@ -1505,7 +1241,6 @@ function Transcript() {
               <ElicitationCard ask={elicitation} onAnswer={answerElicitation} />
             </MessageScrollerItem>
           )}
-          <LiveText running={live} />
           {/* Dots cover the gaps only — a live tool row carries its own spinner,
               and a parked approval is not a gap: the run is waiting on the user,
               not working, so "working…" under the card would rush a decision

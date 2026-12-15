@@ -120,9 +120,9 @@ Skills are saved recipes — turn a finished chat into a reusable skill, write o
 or import one as markdown from a URL. A skill tied to a site is offered automatically when a task
 starts there, and every skill is yours to edit, export, disable or delete in Settings.
 
-Set it on a schedule — a task can run once at a time you pick, daily, or every few minutes within
-the hours you allow. Each schedule keeps its own chat, so a recurring run can see what it
-did last time.
+Schedule a task once, daily or every few minutes during the hours you choose. The panel asks
+before saving the schedule. Later runs skip plan review and share a chat so TabRunner can see
+what it did last time.
 
 Turn a task into a walkthrough — ask "and document it" and the finished task becomes a
 shareable, step-by-step guide with a screenshot of each step. Those screenshots stay on this
@@ -130,18 +130,16 @@ computer and never enter the chat sent to the model, so a recording cannot reach
 provider. If one comes out incomplete, the guide says so in its own introduction. On by
 default; switch it off in Settings.
 
-Two-way MCP — TabRunner speaks MCP in both directions. An AI client on your machine can hand it
-tasks through the local bridge, and TabRunner connects out to remote MCP servers you add: their
-tools join every task and TabRunner asks before each call, and when a server needs your input it asks right in
-the panel. Run events — started, finished, errors, questions — can also POST to your own webhook
-URL, so tasks plug into your automations.
+A local MCP client can give TabRunner tasks in your browser. You can also connect remote MCP
+servers. In side panel tasks, TabRunner asks before each remote tool call, even if you approved
+the plan. Answer a server's questions in the panel. Your webhook can receive task updates,
+including starts, finishes, errors and questions.
 
 HOW IT WORKS
 
-1. Describe a task in the side panel — e.g. "pull the invoice from my inbox into the expense
-   report".
-2. It shows its plan and starts. TabRunner then works the tab like you would — reading the
-   page, clicking, typing, scrolling — with real user input.
+1. Describe a task in the side panel: "Find the invoice in my inbox and email it to accounting."
+2. By default, a search starts right away. If the plan includes sending the email, you review
+   the whole plan first. You can ask for several changes in one message.
 3. Watch it work step by step, or send it to the background and get a notification when it's done.
 
 PRIVATE BY DESIGN
@@ -157,11 +155,12 @@ Works on Chrome and other Chromium-based browsers.
 
 GUARDRAILS
 
-You can approve every plan first. Turn off "Start tasks right away" in Settings and TabRunner
-cannot click, type or navigate until you've okayed what it intends to do.
+Approving a plan authorizes the checked steps for this task. Uncheck a step to have TabRunner
+ask when it gets there. To review every plan, go to Settings > Behavior and turn off the option
+to start without review.
 
-Ask before acting — consequential actions (paying, sending, deleting) come back for your
-confirmation in the panel before they happen.
+TabRunner asks if it spots a new payment, a different recipient or a click it can't match to
+your approval. It can misread a button, so watch tasks you can't undo.
 
 Stop is real — Esc or the Stop button ends the task on the spot; anything you've already typed
 becomes the next task.
@@ -211,28 +210,26 @@ reutilizável, escreva uma à mão, ou importe uma em markdown a partir de uma U
 ligada a um site é oferecida automaticamente quando uma tarefa começa nele, e cada uma pode ser
 editada, exportada, desativada ou excluída nas Configurações.
 
-Agende — uma tarefa pode rodar uma única vez no horário que você escolher, todo dia, ou a cada
-poucos minutos dentro das horas que você permitir. Cada agendamento mantém a própria conversa,
-então uma execução recorrente vê o que fez da última vez.
+Agende uma tarefa para rodar uma vez, todo dia ou a cada poucos minutos nos horários que você
+escolher. O painel pede confirmação antes de salvar o agendamento. Depois, a tarefa roda sem nova
+revisão do plano. O TabRunner usa a mesma conversa para consultar o que fez da última vez.
 
 Guias passo a passo — peça "e documente isso" e a tarefa terminada vira um passo a passo
 compartilhável, com uma captura de cada passo. Essas capturas ficam neste computador e nunca
 entram na conversa enviada ao modelo, então não têm como chegar ao seu provedor. Se a gravação
 ficar incompleta, o guia diz isso na introdução. Vem ligado; desligue nas Configurações.
 
-MCP nos dois sentidos — o TabRunner fala MCP nas duas direções. Um cliente de IA na sua máquina
-pode passar tarefas pela ponte local, e o TabRunner também se conecta a servidores MCP remotos
-que você adiciona: as ferramentas deles entram em toda tarefa e o TabRunner pergunta antes de cada chamada, e
-quando um servidor precisa da sua resposta ele pergunta ali mesmo no painel. Eventos de execução
-— início, término, erros, perguntas — também podem ir por POST para uma URL de webhook sua, então
-as tarefas se encaixam nas suas automações.
+Um cliente MCP no seu computador pode enviar tarefas ao TabRunner. Você também pode conectar
+servidores MCP remotos. Nas tarefas do painel lateral, o TabRunner pede permissão antes de cada
+uso de uma ferramenta remota, mesmo com o plano aprovado. Responda às perguntas dos servidores
+no painel. Seu webhook pode receber avisos de início e fim de tarefas, erros e perguntas.
 
 COMO FUNCIONA
 
-1. Descreva uma tarefa no painel lateral — por exemplo: "pegue a nota fiscal no meu e-mail e lance
-   no relatório de despesas".
-2. Ele mostra o plano e começa. O TabRunner então usa a aba como você faria — lendo a página,
-   clicando, digitando, rolando — com entrada real do usuário.
+1. Descreva a tarefa no painel lateral: "Ache a nota fiscal no meu e-mail e envie para a
+   contabilidade."
+2. Por padrão, uma pesquisa começa na hora. Se o plano inclui o envio do e-mail, você revisa
+   o plano inteiro antes de começar. Dá para pedir várias mudanças na mesma mensagem.
 3. Acompanhe passo a passo, ou mande a tarefa para segundo plano e receba uma notificação quando
    terminar.
 
@@ -249,11 +246,13 @@ Funciona no Chrome e em outros navegadores baseados em Chromium.
 
 LIMITES E CONTROLE
 
-Você pode aprovar cada plano antes. Desligue "Começar as tarefas na hora" em Configurações e o
-TabRunner não clica, não digita e não navega antes de você aprovar o que ele pretende fazer.
+Ao aprovar o plano, você autoriza as etapas marcadas só para essa tarefa. Desmarque uma etapa
+para o TabRunner pedir sua confirmação quando chegar a ela. Para revisar todos os planos,
+vá a Configurações > Comportamento e desative a opção de começar sem revisão.
 
-Pergunta antes de agir — ações com consequência (pagar, enviar, excluir) voltam para você
-confirmar no painel antes de acontecerem.
+O TabRunner pede confirmação se notar um pagamento imprevisto ou uma mudança de destinatário.
+Também pergunta se não conseguir conferir se o clique é o mesmo que você aprovou. A IA pode se
+enganar sobre o que um botão faz. Acompanhe as tarefas em que um erro seria difícil de desfazer.
 
 Parar é parar mesmo — Esc ou o botão Parar encerra a tarefa na hora; o que você já tiver
 digitado vira a próxima tarefa.
@@ -304,9 +303,9 @@ reutilizable, escribe una a mano, o importa una en markdown desde una URL. Una h
 un sitio se ofrece automáticamente cuando una tarea empieza allí, y cada una se puede editar,
 exportar, desactivar o eliminar en la Configuración.
 
-Prográmalo — una tarea puede ejecutarse una sola vez a la hora que elijas, cada día, o cada pocos
-minutos dentro de las horas que permitas. Cada programación conserva su propio chat, así
-que una ejecución recurrente ve lo que hizo la última vez.
+Programa una tarea para que se ejecute una vez, a diario o cada pocos minutos en el horario que
+elijas. El panel te pide permiso antes de guardarla. Después se ejecuta sin que tengas que volver
+a revisar el plan. TabRunner usa el mismo chat para consultar lo que hizo la última vez.
 
 Guías paso a paso — añade "y documéntalo" a cualquier tarea y obtendrás una guía para
 compartir, con una captura de cada paso. Esas capturas se guardan en este equipo y nunca
@@ -314,19 +313,18 @@ entran en el chat que se envía al modelo, así que una grabación no puede lleg
 proveedor. Si la grabación queda incompleta, la guía lo dice en su propia introducción.
 Vienen activadas; apágalas en la Configuración.
 
-MCP en ambas direcciones — TabRunner habla MCP en los dos sentidos. Un cliente de IA en tu
-máquina le pasa tareas por el puente local, y TabRunner también se conecta a servidores MCP
-remotos que tú añades: sus herramientas entran en cada tarea y TabRunner pregunta antes de cada llamada, y
-cuando un servidor necesita tu respuesta te pregunta allí mismo en el panel. Los eventos de
-ejecución — inicio, fin, errores, preguntas — también pueden llegar por POST a una URL de
-webhook tuya, así las tareas se enchufan a tus automatizaciones.
+Un cliente MCP en tu equipo puede encargarle tareas a TabRunner. También puedes conectar
+servidores MCP remotos. En las tareas del panel lateral, TabRunner te pide permiso cada vez que
+va a usar una herramienta remota, aunque ya hayas aprobado el plan. Responde a las preguntas de
+los servidores en el panel. Tu webhook puede recibir avisos de inicio y fin de tareas, errores y
+preguntas.
 
 CÓMO FUNCIONA
 
-1. Describe una tarea en el panel lateral — por ejemplo: "pasa la factura de mi correo al informe
-   de gastos".
-2. Muestra su plan y empieza. TabRunner entonces usa la pestaña como lo harías tú — leyendo la
-   página, haciendo clic, escribiendo, desplazando — con entrada real del usuario.
+1. Describe la tarea en el panel lateral: "Busca la factura en mi correo y envíasela a
+   contabilidad".
+2. Por defecto, las búsquedas empiezan al momento. Si TabRunner prevé enviar un correo, primero
+   revisas el plan completo. Puedes pedir varios cambios en un solo mensaje.
 3. Míralo paso a paso, o envía la tarea al segundo plano y recibe una notificación cuando termine.
 
 PRIVADO POR DISEÑO
@@ -343,11 +341,13 @@ Funciona en Chrome y otros navegadores basados en Chromium.
 
 LÍMITES Y CONTROL
 
-Puedes aprobar cada plan antes. Desactiva "Empezar las tareas al momento" en Configuración y
-TabRunner no hace clic, no escribe ni navega antes de que apruebes lo que pretende hacer.
+Al aprobar el plan, autorizas los pasos marcados solo para esa tarea. Desmarca un paso para que
+TabRunner te pida permiso cuando llegue a él. Si prefieres revisar todos los planes, ve a
+Configuración > Comportamiento y desactiva la opción de empezar sin revisión.
 
-Pregunta antes de actuar — las acciones con consecuencias (pagar, enviar, eliminar) vuelven a ti
-para confirmarlas en el panel antes de ocurrir.
+TabRunner te pide permiso si detecta un pago imprevisto o un cambio de destinatario, o si no
+puede comprobar que el clic coincide con lo que aprobaste. La IA puede equivocarse sobre lo que
+hace un botón. Supervisa las tareas en las que te costaría corregir un error.
 
 Detener es detener — Esc o el botón Detener termina la tarea al instante; lo que ya hayas
 escrito se convierte en la siguiente tarea.
@@ -391,10 +391,11 @@ policy URL.
 ```
 TabRunner lets an AI model the user chooses carry out tasks in their own browser: reading a page,
 clicking, typing and filling forms on the sites they are already signed in to, until the task they
-described is done. Data goes to exactly two places — the site being worked on, and the AI provider
-the user configured with their own credentials. There is no TabRunner server, no account, and no
-analytics; the only other request the extension ever makes is fetching the single https URL the
-user types when importing a skill recipe — user-initiated, once, with nothing of theirs attached.
+described is done. The provider receives the task and a page snapshot to prepare the plan before
+the user reviews it. The sites receive the user's actions. Optional features can send data to
+other destinations the user chooses, as listed in the privacy policy. In side panel tasks, the
+user must confirm each remote MCP tool call separately. There is no TabRunner server, account or
+analytics.
 ```
 
 ### Privacy policy URL

@@ -53,7 +53,7 @@ import {
 } from "@/modules/providers";
 import { compactConversation } from "@/modules/agent/compact";
 import { createLogger, truncate } from "@/lib/logger";
-import type { Command, Event, PanelMessage, PlanApprovalPayload } from "@/shared/protocol";
+import type { Command, Event, PanelMessage, PendingPlanApproval } from "@/shared/protocol";
 import { PORT_NAME } from "@/shared/protocol";
 import { getBridge, startBridge } from "@/modules/bridge";
 import { isScheduleAlarm } from "@/modules/schedule";
@@ -319,29 +319,12 @@ export default defineBackground(() => {
         }
 
         case "plan_approval": {
-          // The user's answer to a parked plan prompt — resolves the loop's wait.
-          // Owner-scoped like stop: a bridge run never parks, so this is a no-op there.
-          chrome.notifications.clear(
-            `tabrunner-plan:${getRunById(msg.runId)?.conversationId ?? ""}`,
-          );
-          notifiedPlanFor = null;
+          // The resolver emits the receipt through the run's writer and broadcast.
+          // A late answer cannot dismiss the notification for the next question.
           const answering = getRunById(msg.runId);
-          // Broadcast only when the answer actually landed: a doubled click (or
-          // a second window a beat late) resolves nothing, and echoing a
-          // settled question would re-draw the answer in panels that already
-          // settled it.
-          if (
-            answering?.owner === "panel" &&
-            answerPlanApproval(msg.runId, msg.approved, msg.feedback, msg.allowSite)
-          ) {
-            // Every panel showing the thread has the card up, so every one of
-            // them has to learn it was answered — the panel that clicked
-            // disarms its own, the rest would sit on a settled question.
-            broadcast(answering.conversationId, {
-              type: "plan_answered",
-              approved: msg.approved,
-              ...(msg.feedback ? { feedback: msg.feedback } : {}),
-            });
+          if (answering && answerPlanApproval(msg)) {
+            chrome.notifications.clear(`tabrunner-plan:${answering.conversationId}`);
+            notifiedPlanFor = null;
           }
           break;
         }
@@ -389,15 +372,18 @@ export default defineBackground(() => {
           // page. Re-send it from the board: the band is then whole either way,
           // which is what lets the run strip stop repeating it.
           await sendDrivingTo(port, msg.conversationId);
-          // Re-arm what only the worker knows. The parked plan's card no longer
-          // needs this — it rides the run board, so a panel that was closed or
-          // deaf at the park reads it off storage like every other surface —
-          // but the spend and the steer queue live on the run slot, and a panel
-          // that opened mid-run (the pill's click, the notification's) has seen
-          // none of either.
+          // On reconnect the board may not have changed. Re-send the exact
+          // pending request, stamped in case the panel switched during the lookup.
           const showing = msg.conversationId ?? (await getActiveId());
           const parked = showing ? getActiveRun(showing) : null;
           if (parked?.owner === "panel" && showing === parked.conversationId) {
+            if (parked.planApproval) {
+              send(port, {
+                type: "plan_approval",
+                conversationId: parked.conversationId,
+                ...parked.planApproval.ask,
+              });
+            }
             // What the run has spent so far. A panel that opened mid-run — the
             // pill's click, the notification's — has seen no deltas, so without
             // this its gauge falls back to the number the LAST run stamped on
@@ -832,6 +818,7 @@ async function notifyIfAway(
   message: string,
   conversationId?: string,
   choices?: string[],
+  planRequestId?: string,
 ): Promise<boolean> {
   id = conversationId ? `${id}:${conversationId}` : id;
   if (await userIsWatching()) return false;
@@ -840,6 +827,8 @@ async function notifyIfAway(
     // notification has to open the panel without awaiting anything, and a
     // lookup there would be exactly the await that loses the gesture.
     const running = currentBoard().running.find((run) => run.conversationId === conversationId);
+    // Focus lookup can outlive the question, even across a replan in the same run.
+    if (planRequestId && running?.approval?.requestId !== planRequestId) return false;
     const tabId = running?.tabId;
     notificationTargets.set(id, { conversationId, ...(tabId !== undefined ? { tabId } : {}) });
   }
@@ -868,8 +857,8 @@ async function notifyIfAway(
  */
 let notifiedPlanFor: string | null = null;
 
-async function notifyPlanParked(conversationId: string, ask: PlanApprovalPayload): Promise<void> {
-  if (notifiedPlanFor === conversationId) return;
+async function notifyPlanParked(conversationId: string, ask: PendingPlanApproval): Promise<void> {
+  if (notifiedPlanFor === ask.requestId) return;
   // One action waiting on a yes: the action is the whole message.
   let title = ask.reapproval ? i18n.t("plan.reapprovalTitle") : i18n.t("plan.approvalTitle");
   if (ask.action !== undefined) title = i18n.t("plan.confirmTitle");
@@ -878,9 +867,22 @@ async function notifyPlanParked(conversationId: string, ask: PlanApprovalPayload
   // wait for the card. Every other gate shows only what is still ahead: on a
   // re-ask the finished steps would read as work the run wants to redo, in the
   // one place with no room to mark them done.
-  const ahead = ask.action ?? ask.deviationReason ?? ask.steps.slice(ask.current).join(" · ");
-  if (await notifyIfAway("tabrunner-plan", `${title} ${ahead}`, conversationId)) {
-    notifiedPlanFor = conversationId;
+  const ahead =
+    ask.action ??
+    ask.deviationReason ??
+    ask.steps
+      .filter((_, i) => !ask.completed?.includes(i) && !ask.declined?.includes(i))
+      .join(" · ");
+  if (
+    await notifyIfAway(
+      "tabrunner-plan",
+      `${title} ${ahead}`,
+      conversationId,
+      undefined,
+      ask.requestId,
+    )
+  ) {
+    notifiedPlanFor = ask.requestId;
   }
 }
 

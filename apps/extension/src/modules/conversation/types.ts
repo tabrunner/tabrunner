@@ -1,5 +1,5 @@
 import type { ErrorKind } from "@providerkit/core";
-import type { ArtifactPayload } from "@/shared/protocol";
+import type { ArtifactPayload, PlanPayload } from "@/shared/protocol";
 
 export type MessageRole =
   | "user"
@@ -12,7 +12,8 @@ export type MessageRole =
   /** A finished walkthrough — the deliverable of a documented run, not chatter. */
   | "artifact";
 
-export interface Message {
+/** A plan row stores the live plan's fields directly, including verified progress. */
+export interface Message extends Partial<PlanPayload> {
   id: string;
   role: MessageRole;
   content: string;
@@ -60,12 +61,6 @@ export interface Message {
    * run's own tab and carry none.
    */
   tab?: { title: string; url: string; favIconUrl?: string };
-  /** For plan messages: the checklist, rewritten in place on every update */
-  steps?: string[];
-  /** For plan messages: indexes of the steps that ask before they run (pay, send, delete) */
-  confirm?: number[];
-  /** For plan messages: 0-based index of the step in progress */
-  current?: number;
   /** For reasoning messages: how long the model thought, in ms */
   elapsed?: number;
   /**
