@@ -74,18 +74,45 @@ describe("planApproved lifecycle (background auto-close)", () => {
     await s.sendTask("do the thing");
     expect(useConversationStore.getState().planApproved).toBe(false);
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "first",
+      steps: ["a", "b"],
+      current: 0,
+      reapproval: false,
+    });
     useConversationStore.getState().approvePlan();
+    expect(useConversationStore.getState().planApproved).toBe(false);
+    port.fireMessage({ type: "plan_answered", requestId: "first", approved: true });
     expect(useConversationStore.getState().planApproved).toBe(true);
 
     // Sent back for changes: the REVISED plan must earn the walk-away back.
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: true });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "second",
+      steps: ["a", "b"],
+      current: 0,
+      reapproval: true,
+    });
     expect(useConversationStore.getState().planApproved).toBe(false);
     useConversationStore.getState().revisePlan("skip step b");
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "second",
+      approved: false,
+      feedback: "skip step b",
+    });
     expect(useConversationStore.getState().planApproved).toBe(false);
 
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: true });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "third",
+      steps: ["a"],
+      current: 0,
+      reapproval: true,
+    });
     useConversationStore.getState().approvePlan();
+    port.fireMessage({ type: "plan_answered", requestId: "third", approved: true });
     expect(useConversationStore.getState().planApproved).toBe(true);
   });
 
@@ -93,8 +120,15 @@ describe("planApproved lifecycle (background auto-close)", () => {
     const s = useConversationStore.getState();
     s.connect();
     await s.sendTask("do the thing");
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: false });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "plan",
+      steps: ["a"],
+      current: 0,
+      reapproval: false,
+    });
     useConversationStore.getState().approvePlan();
+    port.fireMessage({ type: "plan_answered", requestId: "plan", approved: true });
     expect(useConversationStore.getState().planApproved).toBe(true);
 
     port.fireMessage({ type: "done" });

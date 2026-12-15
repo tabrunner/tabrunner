@@ -88,7 +88,13 @@ describe("openConversation", () => {
     useConversationStore.getState().openConversation("c1");
     await vi.waitFor(() => expect(queryRuns()).not.toHaveLength(0));
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "plan",
+      steps: ["a", "b"],
+      current: 0,
+      reapproval: false,
+    });
 
     expect(useConversationStore.getState().planApproval).toMatchObject({
       steps: ["a", "b"],

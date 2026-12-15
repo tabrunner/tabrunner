@@ -15,19 +15,26 @@ function plan(args: Record<string, unknown>) {
 describe("plan tool", () => {
   it("keeps the steps and the cursor as given", async () => {
     const result = await plan({ steps: ["Open the page", "Read it"], current: 1 });
-    expect(result).toEqual({ ok: true, data: { steps: ["Open the page", "Read it"], current: 1 } });
+    expect(result).toEqual({
+      ok: true,
+      data: { completed: [], steps: ["Open the page", "Read it"], current: 1 },
+    });
   });
 
   it("clamps a cursor past the end instead of rejecting the plan", async () => {
-    // Models routinely send a 1-based index; the plan is display-only, so a
-    // wrong number must never fail the run.
+    // The end cursor cannot authorize another action.
     const result = await plan({ steps: ["a", "b"], current: 7 });
-    expect(result.data).toEqual({ steps: ["a", "b"], current: 2 });
+    expect(result.data).toEqual({ completed: [], steps: ["a", "b"], current: 2 });
   });
 
   it("clamps a negative or unparseable cursor to the first step", async () => {
-    expect((await plan({ steps: ["a"], current: -3 })).data).toEqual({ steps: ["a"], current: 0 });
+    expect((await plan({ steps: ["a"], current: -3 })).data).toEqual({
+      completed: [],
+      steps: ["a"],
+      current: 0,
+    });
     expect((await plan({ steps: ["a"], current: "soon" })).data).toEqual({
+      completed: [],
       steps: ["a"],
       current: 0,
     });
@@ -35,7 +42,31 @@ describe("plan tool", () => {
 
   it("drops blank and non-string entries", async () => {
     const result = await plan({ steps: ["real", "   ", 42, null, "also real"], current: 0 });
-    expect(result.data).toEqual({ steps: ["real", "also real"], current: 0 });
+    expect(result.data).toEqual({ completed: [], steps: ["real", "also real"], current: 0 });
+  });
+
+  it("keeps original indexes aligned and ignores user decisions claimed by the model", async () => {
+    const result = await plan({
+      title: "  Send the report  ",
+      steps: ["Open", null, "Send report.pdf"],
+      current: 2,
+      completed_steps: [0, 1],
+      confirm_steps: [1, 2, 2, 8],
+      deferred: [0],
+      declined: [1],
+      targets: [
+        { step: 0, origin: "https://example.com/fake", label: "Open" },
+        { step: 2, origin: "https://example.com", label: "Send report.pdf" },
+      ],
+    });
+    expect(result.data).toEqual({
+      title: "Send the report",
+      steps: ["Open", "Send report.pdf"],
+      current: 1,
+      completed: [0],
+      confirm: [0, 1],
+      targets: [{ step: 1, origin: "https://example.com", label: "Send report.pdf" }],
+    });
   });
 
   it("fails with an actionable message when no step survives", async () => {

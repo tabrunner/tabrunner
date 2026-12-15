@@ -16,7 +16,6 @@ import {
 } from "@/modules/agent/run-queue";
 import type { QueuedRun } from "@/modules/agent/run-queue";
 import { startAgentRun } from "@/modules/agent/start-run";
-import type { PlanApprovalOutcome } from "@/modules/agent/loop";
 import { listOpenTabs } from "@/modules/browser/driver";
 import { isAttached, screenshot, tabOwner } from "@/modules/browser";
 import {
@@ -32,7 +31,7 @@ import {
   getProviderFor,
   resolveProviderModel,
 } from "@/modules/providers";
-import type { BridgeActive, Event } from "@/shared/protocol";
+import type { BridgeActive, Event, PlanApprovalOutcome } from "@/shared/protocol";
 import { bridgeThread } from "./config";
 import { DirectSession } from "./direct";
 import type { BridgeRunEvent, BridgeStatus, CompactRunEvent } from "./protocol";

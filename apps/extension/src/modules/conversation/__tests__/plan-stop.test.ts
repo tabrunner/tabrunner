@@ -96,25 +96,51 @@ describe("stop preserves the plan card", () => {
 });
 
 describe("plan approval prompt", () => {
-  it("arms the card on plan_approval and posts the answer", async () => {
+  const ask = {
+    type: "plan_approval",
+    requestId: "plan",
+    steps: ["a", "b"],
+    current: 0,
+    reapproval: false,
+  } satisfies Event;
+
+  it("keeps the card until the matching receipt and submits a selection only once", async () => {
     const s = useConversationStore.getState();
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
+    port.fireMessage(ask);
     expect(useConversationStore.getState().planApproval).toMatchObject({
       steps: ["a", "b"],
       current: 0,
       reapproval: false,
     });
 
-    useConversationStore.getState().approvePlan();
-    expect(port.fake.postMessage).toHaveBeenLastCalledWith({
+    s.setPlanDeferred([1]);
+    s.setPlanDeferred([2]); // Invalid changes cannot clear the valid selection.
+    port.fake.postMessage.mockClear();
+    s.approvePlan();
+    port.fireMessage(ask);
+    s.rejectPlan();
+    expect(port.fake.postMessage).toHaveBeenCalledExactlyOnceWith({
       type: "plan_approval",
+      requestId: "plan",
       runId: useConversationStore.getState().activeRunId,
       approved: true,
+      deferred: [1],
     });
-    expect(useConversationStore.getState().planApproval).toBeNull();
+    port.fireMessage({ type: "plan_answered", requestId: "older", approved: true });
+    expect(useConversationStore.getState()).toMatchObject({
+      planApproval: { requestId: "plan", deferred: [1] },
+      planAnswerPending: true,
+      planApproved: false,
+    });
+    port.fireMessage({ type: "plan_answered", requestId: "plan", approved: true });
+    expect(useConversationStore.getState()).toMatchObject({
+      planApproval: null,
+      planAnswerPending: false,
+      planApproved: true,
+    });
   });
 
   it("posts a rejection the same way", async () => {
@@ -122,13 +148,22 @@ describe("plan approval prompt", () => {
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: true });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "revised",
+      steps: ["a"],
+      current: 0,
+      reapproval: true,
+    });
     useConversationStore.getState().rejectPlan();
     expect(port.fake.postMessage).toHaveBeenLastCalledWith({
       type: "plan_approval",
       runId: useConversationStore.getState().activeRunId,
+      requestId: "revised",
       approved: false,
     });
+    expect(useConversationStore.getState().planAnswerPending).toBe(true);
+    port.fireMessage({ type: "plan_answered", requestId: "revised", approved: false });
     expect(useConversationStore.getState().planApproval).toBeNull();
   });
 
@@ -137,21 +172,34 @@ describe("plan approval prompt", () => {
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
-    useConversationStore.getState().revisePlan("  skip step b  ");
+    port.fireMessage(ask);
+    s.setDraft("  skip step b  ");
+    s.setPlanDeferred([0, 1]);
+    s.revisePlan("  skip step b  ");
     expect(port.fake.postMessage).toHaveBeenLastCalledWith({
       type: "plan_approval",
       runId: useConversationStore.getState().activeRunId,
+      requestId: "plan",
       approved: false,
       feedback: "skip step b",
+      deferred: [0, 1],
     });
-    expect(useConversationStore.getState().planApproval).toBeNull();
-
-    // The note is drawn from the worker's echo, not by the panel that sent it:
-    // every window showing the thread had the card, so every one draws the
-    // answer — while only the sender writes it to the transcript.
-    port.fireMessage({ type: "plan_answered", approved: false, feedback: "skip step b" });
+    expect(useConversationStore.getState()).toMatchObject({
+      draft: "  skip step b  ",
+      planAnswerPending: true,
+      replanning: false,
+    });
+    const receipt: Event = {
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "skip step b",
+    };
+    port.fireMessage(receipt);
+    port.fireMessage(receipt);
     const state = useConversationStore.getState();
+    expect(state.draft).toBe("");
+    expect(state.messages.filter((m) => m.content === "skip step b")).toHaveLength(1);
     expect(state.messages.at(-1)).toMatchObject({ role: "user", content: "skip step b" });
     expect(state.replanning).toBe(true);
   });
@@ -161,12 +209,24 @@ describe("plan approval prompt", () => {
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
+    port.fireMessage(ask);
     useConversationStore.getState().revisePlan("skip b");
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "skip b",
+    });
     // The band names the gap between the note and the revised plan.
     expect(useConversationStore.getState().replanning).toBe(true);
 
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: true });
+    port.fireMessage({
+      type: "plan_approval",
+      requestId: "revised",
+      steps: ["a"],
+      current: 0,
+      reapproval: true,
+    });
     expect(useConversationStore.getState().replanning).toBe(false);
   });
 
@@ -175,8 +235,14 @@ describe("plan approval prompt", () => {
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a", "b"], current: 0, reapproval: false });
+    port.fireMessage(ask);
     useConversationStore.getState().revisePlan("skip b");
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "skip b",
+    });
     expect(useConversationStore.getState().replanning).toBe(true);
 
     port.fireMessage({ type: "error", message: "boom" });
@@ -188,7 +254,7 @@ describe("plan approval prompt", () => {
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: false });
+    port.fireMessage(ask);
     useConversationStore.getState().revisePlan("   ");
     expect(useConversationStore.getState().planApproval).not.toBeNull();
     expect(port.fake.postMessage).not.toHaveBeenCalledWith(
@@ -196,12 +262,68 @@ describe("plan approval prompt", () => {
     );
   });
 
+  it("keeps a failed revision editable and only clears the draft that was sent", async () => {
+    const s = useConversationStore.getState();
+    s.connect();
+    await s.sendTask("send the invoice");
+    port.fireMessage(ask);
+    s.setDraft("use April");
+    s.setPlanDeferred([1]);
+    port.fake.postMessage.mockImplementationOnce(() => {
+      throw new Error("port closed");
+    });
+    s.revisePlan("use April");
+    expect(useConversationStore.getState()).toMatchObject({
+      planAnswerFailed: true,
+      planAnswerPending: false,
+      planApproval: { requestId: "plan", deferred: [1] },
+      draft: "use April",
+    });
+    s.revisePlan("use April");
+    expect(useConversationStore.getState().planAnswerFailed).toBe(false);
+    s.setDraft("my next edit");
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "use April",
+    });
+    expect(useConversationStore.getState().draft).toBe("my next edit");
+  });
+
+  it("does not revise the plan or apply plan choices when declining a single action", async () => {
+    const s = useConversationStore.getState();
+    s.connect();
+    await s.sendTask("send the invoice");
+    port.fireMessage({
+      ...ask,
+      action: "Send",
+      actionOrigin: "https://mail.example",
+      deferred: [1],
+    });
+    s.revisePlan("not today");
+    expect(port.fake.postMessage).toHaveBeenLastCalledWith({
+      type: "plan_approval",
+      runId: useConversationStore.getState().activeRunId,
+      requestId: "plan",
+      approved: false,
+      feedback: "not today",
+    });
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "not today",
+    });
+    expect(useConversationStore.getState().replanning).toBe(false);
+  });
+
   it("clears a parked prompt when the run ends without an answer", async () => {
     const s = useConversationStore.getState();
     s.connect();
     await s.sendTask("do the thing");
 
-    port.fireMessage({ type: "plan_approval", steps: ["a"], current: 0, reapproval: false });
+    port.fireMessage(ask);
     expect(useConversationStore.getState().planApproval).not.toBeNull();
 
     s.stop();

@@ -1,5 +1,10 @@
 import { createLogger } from "@/lib/logger";
-import type { PlanApprovalPayload } from "@/shared/protocol";
+import {
+  validDeferredSteps,
+  type Command,
+  type PendingPlanApproval,
+  type PlanApprovalOutcome,
+} from "@/shared/protocol";
 
 const log = createLogger("runs");
 
@@ -24,8 +29,8 @@ export interface ActiveRun {
   /** Spend accumulates; contextTokens is the latest turn's input size. */
   usage: { input: number; output: number; contextTokens: number; cost?: number };
   planApproval?: {
-    ask: PlanApprovalPayload;
-    resolve: (approved: boolean, feedback?: string, allowSite?: boolean) => void;
+    ask: PendingPlanApproval;
+    resolve: (answer: PlanApprovalOutcome) => void;
   };
   elicitation?: {
     requestId: string;
@@ -103,17 +108,41 @@ export function releaseRun(run: ActiveRun): void {
   for (const cb of releaseListeners) cb(run);
 }
 
-export function answerPlanApproval(
-  runId: string,
-  approved: boolean,
-  feedback?: string,
-  allowSite?: boolean,
-): boolean {
+/** A late reply from another window must never answer the next ask in the same run. */
+export function answerPlanApproval({
+  runId,
+  requestId,
+  approved,
+  feedback,
+  allowSite,
+  deferred,
+}: Extract<Command, { type: "plan_approval" }>): boolean {
   const run = active.get(runId);
   if (run?.owner !== "panel" || run.controller.signal.aborted || !run.planApproval) return false;
-  const approval = run.planApproval;
+  const { ask, resolve } = run.planApproval;
+  if (
+    typeof runId !== "string" ||
+    !runId ||
+    typeof requestId !== "string" ||
+    !requestId ||
+    ask.requestId !== requestId ||
+    typeof approved !== "boolean" ||
+    (feedback !== undefined && (approved || typeof feedback !== "string" || !feedback.trim())) ||
+    (allowSite !== undefined && typeof allowSite !== "boolean") ||
+    (allowSite && (!approved || ask.action === undefined || !ask.site)) ||
+    (deferred !== undefined && ((!approved && !feedback) || !validDeferredSteps(deferred, ask)))
+  )
+    return false;
+
   run.planApproval = undefined;
-  approval.resolve(approved, feedback, allowSite);
+  resolve({
+    approved,
+    ...(feedback ? { feedback: feedback.trim() } : {}),
+    ...(allowSite ? { allowSite } : {}),
+    ...(ask.action === undefined && (approved || feedback)
+      ? { deferred: deferred ?? ask.deferred }
+      : {}),
+  });
   return true;
 }
 

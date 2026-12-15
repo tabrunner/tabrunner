@@ -554,6 +554,12 @@ export interface RefTarget {
   name: string;
   /** A submit control in a form that takes a card — the one signal that needs no language. */
   paysByCard: boolean;
+  /** A plan authorizes a specific origin, not all hosts with the same display name. */
+  origin: string;
+  /** Distinguishes a reload at the same site while a request is open. */
+  pageStart: number;
+  /** A submit button alone cannot identify the data that will be sent. */
+  inForm: boolean;
   /** The page's host, `www.` dropped: what "allow on this site" is keyed by. */
   host: string;
 }
@@ -567,7 +573,7 @@ export interface RefTarget {
  */
 export function describeTarget(refId: string | null): RefTarget | null {
   const el = refId ? window.__tabrunnerRefs?.get(refId)?.deref() : document.activeElement;
-  if (!el || el === document.body) return null;
+  if (!el?.isConnected || el === document.body) return null;
   const input = el as HTMLInputElement;
   const name = (
     el.getAttribute("aria-label") ||
@@ -591,7 +597,14 @@ export function describeTarget(refId: string | null): RefTarget | null {
     !!form?.querySelector(
       'input[autocomplete^="cc-"], input[name*="cvv" i], input[name*="cvc" i], input[name*="cardnumber" i]',
     );
-  return { name, paysByCard, host: location.hostname.replace(/^www\./, "") };
+  return {
+    name,
+    paysByCard,
+    origin: location.origin,
+    pageStart: performance.timeOrigin,
+    inForm: !!form,
+    host: location.hostname.replace(/^www\./, ""),
+  };
 }
 
 /**

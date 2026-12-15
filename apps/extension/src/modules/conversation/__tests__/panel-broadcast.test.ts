@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Command, PanelMessage } from "@/shared/protocol";
 import { PORT_NAME } from "@/shared/protocol";
+import { fireStorageWatch } from "@/test-setup";
 import { runBoardItem } from "@/modules/agent/run-queue";
 import type { RunBoard } from "@/modules/agent/run-queue";
 import { setActiveConversation } from "../conversations";
@@ -58,12 +59,15 @@ const boardRun = (conversationId: string, owner: "panel" | "schedule" = "panel")
   queue: [],
 });
 
+let panelWindowId: number;
+
 beforeEach(async () => {
+  panelWindowId = 1;
   port = makePort();
   (globalThis as Record<string, unknown>).chrome = {
     runtime: { connect: () => port.fake as unknown as chrome.runtime.Port },
     tabs: { query: async () => [] },
-    windows: { getCurrent: async () => ({ id: 1 }) },
+    windows: { getCurrent: async () => ({ id: panelWindowId }) },
   };
   useConversationStore.getState().disconnect();
   useConversationStore.setState({
@@ -81,6 +85,9 @@ beforeEach(async () => {
     runEndedAt: null,
     lastRun: null,
     planApproval: null,
+    planAnswerPending: false,
+    planAnswerFailed: false,
+    draft: "",
     board: { running: [], pendingQuestions: [], queue: [] },
   });
   useConversationStore.getState().connect();
@@ -98,6 +105,7 @@ describe("a stamped event reaches only the thread it names", () => {
     port.fireMessage({ type: "token", text: "not for you", conversationId: "c2" });
     port.fireMessage({
       type: "plan_approval",
+      requestId: "plan",
       steps: ["Open the console"],
       current: 0,
       reapproval: false,
@@ -163,14 +171,16 @@ describe("run-targeted controls", () => {
           },
         ],
       },
-      planApproval: { steps: ["Read the total"], current: 0, reapproval: false },
+      planApproval: { requestId: "plan", steps: ["Read the total"], current: 0, reapproval: false },
     });
     const s = useConversationStore.getState();
     s.approvePlan();
     expect(port.fake.postMessage).toHaveBeenLastCalledWith({
       type: "plan_approval",
+      requestId: "plan",
       runId: "live-first",
       approved: true,
+      deferred: [],
     });
     s.queueMessage("read the tax too");
     expect(port.fake.postMessage).toHaveBeenLastCalledWith({
@@ -194,7 +204,7 @@ describe("run-targeted controls", () => {
         queue: [],
       },
       activeRunId: null,
-      planApproval: { steps: ["Read this page"], current: 0, reapproval: false },
+      planApproval: { requestId: "plan", steps: ["Read this page"], current: 0, reapproval: false },
     });
     const s = useConversationStore.getState();
     s.queueMessage("read the total");
@@ -214,8 +224,10 @@ describe("run-targeted controls", () => {
     s.approvePlan();
     expect(port.fake.postMessage).toHaveBeenLastCalledWith({
       type: "plan_approval",
+      requestId: "plan",
       runId: "run-c1",
       approved: true,
+      deferred: [],
     });
     useConversationStore.setState({
       elicitation: { requestId: "server-ask", message: "Allow export?", serverName: "acme" },
@@ -365,11 +377,21 @@ describe("adopting a run this panel did not dispatch", () => {
     useConversationStore.setState({
       board: boardRun("c1"),
       status: "running",
-      planApproval: { steps: ["Open the console", "Copy the key"], current: 0, reapproval: false },
+      planApproval: {
+        requestId: "plan",
+        steps: ["Open the console", "Copy the key"],
+        current: 0,
+        reapproval: false,
+      },
       planApproved: false,
     });
     // Approved in the other window — this panel posted nothing.
-    port.fireMessage({ type: "plan_answered", approved: true, conversationId: "c1" });
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: true,
+      conversationId: "c1",
+    });
 
     const s = useConversationStore.getState();
     expect(s.planApproval).toBeNull();
@@ -382,17 +404,23 @@ describe("adopting a run this panel did not dispatch", () => {
     useConversationStore.setState({
       board: boardRun("c1"),
       status: "running",
-      planApproval: { steps: ["a"], current: 0, reapproval: false },
+      planApproval: { requestId: "plan", steps: ["a"], current: 0, reapproval: false },
     });
-    port.fireMessage({ type: "plan_answered", approved: false, conversationId: "c1" });
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      conversationId: "c1",
+    });
     // A bare rejection ends the run — promising a revised card would be a lie.
     expect(useConversationStore.getState().replanning).toBe(false);
 
     useConversationStore.setState({
-      planApproval: { steps: ["a"], current: 0, reapproval: false },
+      planApproval: { requestId: "plan", steps: ["a"], current: 0, reapproval: false },
     });
     port.fireMessage({
       type: "plan_answered",
+      requestId: "plan",
       approved: false,
       feedback: "skip step b",
       conversationId: "c1",
@@ -424,7 +452,12 @@ describe("adopting a run this panel did not dispatch", () => {
  * showed the waiting band with no way to answer it.
  */
 describe("the parked gate's card, mirrored off the board", () => {
-  const ask = { steps: ["Open the console", "Copy the key"], current: 0, reapproval: false };
+  const ask = {
+    requestId: "plan",
+    steps: ["Open the console", "Copy the key"],
+    current: 0,
+    reapproval: false,
+  };
   const parkedBoard: RunBoard = {
     running: [
       {
@@ -474,6 +507,100 @@ describe("the parked gate's card, mirrored off the board", () => {
 
     useConversationStore.getState().followActive("c1");
     expect(useConversationStore.getState().planApproval).toEqual(ask);
+  });
+
+  it("restores edits on reopen only in the window and request that made them", async () => {
+    const reopen = async (windowId: number, board: RunBoard) => {
+      useConversationStore.getState().disconnect();
+      await runBoardItem.set(board);
+      panelWindowId = windowId;
+      port = makePort();
+      useConversationStore.setState({ activeId: "c1", planApproval: null, draft: "" });
+      useConversationStore.getState().connect();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    fireStorageWatch("run-board-v2", parkedBoard);
+    const s = useConversationStore.getState();
+    s.setDraft("Use the work account");
+    s.setPlanDeferred([1]);
+    s.followActive("c2");
+    expect(useConversationStore.getState().draft).toBe("");
+
+    await reopen(2, parkedBoard);
+    expect(useConversationStore.getState().draft).toBe("");
+    expect(useConversationStore.getState().planApproval).toEqual(ask);
+    await reopen(1, parkedBoard);
+    expect(useConversationStore.getState()).toMatchObject({
+      draft: "Use the work account",
+      planApproval: { ...ask, deferred: [1] },
+    });
+    port.fireMessage({ type: "plan_approval", ...ask, conversationId: "c1" });
+    expect(useConversationStore.getState().planApproval?.deferred).toEqual([1]);
+
+    const replacement = { ...ask, requestId: "next" };
+    await reopen(1, {
+      ...parkedBoard,
+      running: parkedBoard.running.map((run) => ({ ...run, approval: replacement })),
+    });
+    expect(useConversationStore.getState().draft).toBe("");
+    expect(useConversationStore.getState().planApproval).toEqual(replacement);
+  });
+
+  it("waits for the receipt even when the board takes down the card first", () => {
+    fireStorageWatch("run-board-v2", parkedBoard);
+    const s = useConversationStore.getState();
+    s.setDraft("Skip the copy");
+    s.revisePlan("Skip the copy");
+    fireStorageWatch("run-board-v2", boardRun("c1"));
+    expect(useConversationStore.getState()).toMatchObject({
+      planApproval: ask,
+      planAnswerPending: true,
+      draft: "Skip the copy",
+    });
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: ask.requestId,
+      approved: false,
+      feedback: "Skip the copy",
+      conversationId: "c1",
+    });
+    expect(useConversationStore.getState()).toMatchObject({
+      planApproval: null,
+      planAnswerPending: false,
+      draft: "",
+    });
+  });
+
+  it("does not let a stale receipt or board copy replace a newer question", () => {
+    fireStorageWatch("run-board-v2", parkedBoard);
+    const next = {
+      ...ask,
+      requestId: "next",
+      action: "Submit",
+      actionOrigin: "https://mail.example",
+    };
+    port.fireMessage({ type: "plan_approval", ...next, conversationId: "c1" });
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "plan",
+      approved: false,
+      feedback: "old",
+      conversationId: "c1",
+    });
+    fireStorageWatch("run-board-v2", parkedBoard);
+    expect(useConversationStore.getState().planApproval).toEqual(next);
+    expect(useConversationStore.getState().messages).toEqual([]);
+    port.fireMessage({
+      type: "plan_answered",
+      requestId: "next",
+      approved: true,
+      conversationId: "c1",
+    });
+    fireStorageWatch("run-board-v2", {
+      ...parkedBoard,
+      running: parkedBoard.running.map((run) => ({ ...run, approval: next })),
+    });
+    expect(useConversationStore.getState().planApproval).toBeNull();
   });
 
   it("arms a parked server question from the board alone — its twin", async () => {
@@ -538,8 +665,10 @@ describe("the parked gate's card, mirrored off the board", () => {
 
     expect(port.fake.postMessage).toHaveBeenCalledWith({
       type: "plan_approval",
+      requestId: "plan",
       runId: "run-c1",
       approved: true,
+      deferred: [],
     });
     // The reconnect fired its own fresh query_run on the way back up.
     expect(port.fake.postMessage).toHaveBeenCalledWith({ type: "query_run" });

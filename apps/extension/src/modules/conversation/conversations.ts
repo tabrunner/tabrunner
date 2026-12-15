@@ -123,6 +123,8 @@ export interface ConversationMeta {
    * revised list asks fresh instead of riding the old yes.
    */
   approvedPlan?: string[];
+  /** Unresolved requests to ask first, not grants to act again. */
+  deferredSteps?: number[];
   /**
    * The thread belongs to a scheduled task rather than an MCP client. Both wear
    * a label in `agent`, but only one of them arrived over MCP — and the history
@@ -376,11 +378,17 @@ export function recordEngine(id: string, engine: ConversationEngine): Promise<vo
  * one sent back for revision drops them — so the next run's gate knows what
  * this conversation already said yes to.
  */
-export function recordApprovedPlan(id: string, steps: string[] | null): Promise<void> {
+export function recordApprovedPlan(
+  id: string,
+  steps: string[] | null,
+  deferred?: number[],
+): Promise<void> {
   return patchConversation(id, (c) => {
     const next = { ...c };
     if (steps) next.approvedPlan = steps;
     else delete next.approvedPlan;
+    if (steps && deferred?.length) next.deferredSteps = deferred;
+    else delete next.deferredSteps;
     return next;
   });
 }

@@ -3,7 +3,7 @@ import { runAgentLoop } from "../loop";
 import type { BrowserDriver } from "@/modules/browser";
 import type { SnapshotResult } from "@/modules/browser/snapshot";
 import type { ChatProvider, ToolCall } from "@/modules/providers/types";
-import type { PlanApprovalPayload } from "@/shared/protocol";
+import type { PlanApprovalPayload, PlanPayload } from "@/shared/protocol";
 
 // Storage stand-in and i18n come from src/test-setup.ts (vitest setupFiles).
 
@@ -21,10 +21,14 @@ function makeDriver(
   calls: string[],
   draft = false,
   host: () => string = () => "shop.example.com",
+  inForm = false,
 ): BrowserDriver {
   return {
     snapshot,
-    describeTarget: async () => ({ name: label, paysByCard: false, host: host() }),
+    describeTarget: async () => {
+      const site = host();
+      return { name: label, paysByCard: false, host: site, origin: `https://${site}`, inForm };
+    },
     holdsDraft: async () => draft,
     click: async () => {
       calls.push("click");
@@ -51,10 +55,10 @@ const call = (name: string, args: Record<string, unknown> = {}): ToolCall => ({
 });
 
 const plan = call("plan", {
-  steps: ["Open the cart", "Place the order"],
+  steps: ["Open the cart", "Read the total"],
   current: 0,
   deviates_from_approved: false,
-  confirm_steps: [1, 7, 1],
+  confirm_steps: [],
 });
 
 /** Runs a click through an auto-approved plan and answers every card with `answer`. */
@@ -87,9 +91,9 @@ async function run(
 }
 
 describe("auto-approved plan", () => {
-  it("starts without a plan card, and keeps only valid, unique confirm indexes", async () => {
+  it("starts a routine plan without a card", async () => {
     const { asks, plans } = await run("Next", { commits: false }, { approved: true });
-    expect(plans[0]).toEqual([1]);
+    expect(plans[0]).toEqual([]);
     expect(asks).toEqual([]);
   });
 
@@ -161,16 +165,215 @@ describe("auto-approved plan", () => {
   });
 });
 
+describe("reviewed steps in the panel", () => {
+  const label = "Send invoice to billing@example.com";
+  const origin = "https://shop.example.com";
+  const proposal = {
+    title: "Send the invoice",
+    steps: ["Read the invoice", label],
+    current: 0,
+    confirm_steps: [1, 7, 1],
+    targets: [{ step: 1, label, origin }],
+  };
+  const first = call("plan", proposal);
+  const next = call("plan", { ...proposal, current: 1, completed_steps: [0] });
+  const send = call("click", { ref: "e1", plan_step: 1, commits: true });
+  const read = call("snapshot", { plan_step: 0 });
+
+  async function exercise(
+    script: ToolCall[][],
+    answers: { approved: boolean; deferred?: number[]; feedback?: string; allowSite?: boolean }[],
+    options: {
+      label?: string;
+      host?: () => string;
+      inForm?: boolean;
+      draft?: boolean;
+      always?: boolean;
+      standing?: boolean;
+    } = {},
+  ) {
+    const clicks: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const states: PlanPayload[] = [];
+    await runAgentLoop({
+      owner: "panel",
+      task: "send it",
+      signal: new AbortController().signal,
+      provider: scriptedProvider(script),
+      mode: options.draft ? "adopted" : "own",
+      driver: makeDriver(
+        options.label ?? label,
+        clicks,
+        options.draft,
+        options.host,
+        options.inForm,
+      ),
+      autoApprovePlan: !options.always,
+      ...(options.standing ? { standingPlan: proposal.steps, standingDeferred: [1] } : {}),
+      callbacks: {
+        onPlan: (state) => states.push(structuredClone(state)),
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return answers.shift() ?? { approved: false };
+        },
+      },
+    });
+    return { clicks, asks, states };
+  }
+
+  it("reviews the whole plan before any action, then covers only one matching click", async () => {
+    const { clicks, asks } = await exercise(
+      [[first], [next], [send], [send]],
+      [{ approved: true }],
+    );
+    expect(asks).toHaveLength(2);
+    expect(asks[0]).toMatchObject({ title: proposal.title, confirm: [1], reapproval: false });
+    expect(asks[1]?.action).toContain(label);
+    expect(clicks).toEqual(["click"]);
+  });
+
+  it("can defer every step including a read and asks only once at each one", async () => {
+    const { clicks, asks, states } = await exercise(
+      [[first], [read], [read], [next], [send]],
+      [
+        { approved: true, deferred: [0, 1] },
+        { approved: true, allowSite: true },
+        { approved: true },
+      ],
+    );
+    expect(asks.map((ask) => ask.action)).toEqual([
+      undefined,
+      proposal.steps[0],
+      `Click “${label}”`,
+    ]);
+    expect(asks[2]?.site).toBeUndefined();
+    expect(clicks).toEqual(["click"]);
+    expect(states.at(-1)).toMatchObject({ completed: [0], deferred: [] });
+  });
+
+  it("blocks old batches, keeps the right unchecked row after an edit and won't skip a refusal", async () => {
+    const revised = call("plan", {
+      title: "Read invoices",
+      steps: ["Read April", "Read the invoice"],
+      current: 0,
+    });
+    const goto = call("click", { ref: "e1", commits: false, plan_step: 1 });
+    const { clicks, asks, states } = await exercise(
+      [
+        [first, goto],
+        [revised],
+        [call("plan", { ...revised.args, current: 2, completed_steps: [1] }), goto],
+        [goto],
+        [goto],
+        [next],
+        [send],
+      ],
+      [
+        { approved: false, feedback: "Add April first and remove sending", deferred: [0] },
+        { approved: true, deferred: [1] },
+        { approved: false },
+      ],
+      { label: "Open" },
+    );
+    expect(asks).toHaveLength(3);
+    expect(asks[1]).toMatchObject({ deferred: [1], steps: revised.args.steps });
+    expect(asks[2]?.action).toBe("Click “Open”");
+    expect(clicks).toEqual([]);
+    expect(states.at(-1)).toMatchObject({ current: 1, completed: [], declined: [1] });
+  });
+
+  it.each([
+    { label: "Send invoice to someone-else@example.com" },
+    { label: "Send" },
+    { host: () => "other.example.com" },
+    { inForm: true },
+  ])("asks again when the reviewed action can't be verified: %o", async (options) => {
+    const { clicks, asks } = await exercise([[first], [next], [send]], [{ approved: true }], {
+      ...options,
+      always: true,
+    });
+    expect(asks).toHaveLength(2);
+    expect(asks[1]?.action).toBeTruthy();
+    expect(clicks).toEqual([]);
+  });
+
+  it("does not act on a target that changed while the user reviewed the question", async () => {
+    let page = "shop.example.com";
+    const { clicks } = await exercise(
+      [[first], [next], [send]],
+      [{ approved: true, deferred: [1] }, { approved: true }],
+      {
+        host: () => {
+          const host = page;
+          page = "other.example.com";
+          return host;
+        },
+      },
+    );
+    expect(clicks).toEqual([]);
+  });
+
+  it("rechecks the reviewed target after waiting on an unsent draft", async () => {
+    const hosts = ["shop.example.com", "other.example.com"];
+    const { clicks, asks } = await exercise(
+      [[first], [next], [send]],
+      [{ approved: true }, { approved: true }],
+      {
+        draft: true,
+        host: () => hosts.shift() ?? "other.example.com",
+      },
+    );
+    expect(asks[1]?.action).toContain("text you typed");
+    expect(clicks).toEqual([]);
+  });
+
+  it("never borrows the other copy's grant for a duplicate step", async () => {
+    const repeated = call("plan", {
+      ...proposal,
+      steps: [label, label],
+      confirm_steps: [0, 1],
+      targets: [
+        { step: 0, origin, label },
+        { step: 1, origin, label },
+      ],
+    });
+    const click = call("click", { ...send.args, plan_step: 0 });
+    const { clicks, asks } = await exercise(
+      [[repeated], [click], [click]],
+      [{ approved: true, deferred: [0] }, { approved: true }],
+    );
+    expect(asks).toHaveLength(3);
+    expect(clicks).toEqual(["click"]);
+  });
+
+  it("does not inherit a send permission from history or apply a checkbox to the wrong action", async () => {
+    const { clicks, asks } = await exercise(
+      [[first], [next], [{ ...send, args: { ...send.args, plan_step: 0 } }], [send]],
+      [{ approved: true, deferred: [1] }],
+      { standing: true },
+    );
+    expect(asks[0]).toMatchObject({ deferred: [1] });
+    expect(asks).toHaveLength(2);
+    expect(clicks).toEqual([]);
+  });
+});
+
 describe("allow on this site", () => {
   /** One "Buy" click per entry in `hosts`, each on that host; every card is answered `answer`. */
   async function buy(answer: { approved: boolean; allowSite?: boolean }, hosts: string[]) {
     const clicks: string[] = [];
     const asks: PlanApprovalPayload[] = [];
-    let at = 0;
+    let at = -1;
     const click = call("click", { ref: "e1", commits: true });
+    const provider = scriptedProvider([[plan], ...hosts.map(() => [click])]);
     await runAgentLoop({
-      provider: scriptedProvider([[plan], ...hosts.map(() => [click])]),
-      driver: makeDriver("Buy", clicks, false, () => hosts[at++] ?? ""),
+      provider: {
+        async *stream(...args) {
+          at++;
+          yield* provider.stream(...args);
+        },
+      },
+      driver: makeDriver("Buy", clicks, false, () => hosts[at - 1] ?? ""),
       task: "buy them",
       autoApprovePlan: true,
       signal: new AbortController().signal,

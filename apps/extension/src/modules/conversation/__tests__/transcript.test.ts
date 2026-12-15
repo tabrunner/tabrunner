@@ -80,6 +80,45 @@ describe("TranscriptWriter", () => {
     expect(stored[0]).toMatchObject({ role: "plan", current: 1 });
   });
 
+  it("keeps the latest whole plan and only the revision accepted by the worker", async () => {
+    const writer = new TranscriptWriter("plan-review");
+    const plan = {
+      title: "Send invoice",
+      steps: ["Find invoice", "Send invoice: To finance"],
+      current: 1,
+      completed: [],
+      confirm: [1],
+      deferred: [0, 1],
+      targets: [{ step: 1, origin: "https://mail.example", label: "Send" }],
+    };
+    writer.apply({ type: "plan", ...plan });
+    writer.apply({ type: "plan", ...plan, declined: [1] });
+    await settled();
+    const [first] = await getMessages("plan-review");
+    expect(first).toMatchObject({ ...plan, declined: [1] });
+
+    writer.apply({
+      type: "plan_answered",
+      requestId: "revision",
+      approved: false,
+      feedback: "Only draft it",
+    });
+    writer.apply({ type: "plan", steps: ["Draft invoice"], current: 0, completed: [0] });
+    await settled();
+    const stored = await getMessages("plan-review");
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toEqual({
+      id: first?.id,
+      role: "plan",
+      content: "",
+      timestamp: first?.timestamp,
+      steps: ["Draft invoice"],
+      current: 0,
+      completed: [0],
+    });
+    expect(stored[1]).toMatchObject({ role: "user", content: "Only draft it" });
+  });
+
   it("flushes a partial stream before the error, so no prose is lost", async () => {
     const rows = await replay("run-3", [
       { type: "token", text: "Checking the cart" },

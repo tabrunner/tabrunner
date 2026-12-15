@@ -54,10 +54,15 @@ import type { Message } from "@/modules/conversation/types";
 import { hostnameOf } from "@/lib/format";
 import { autoApprovePlan, defaultStartUrl, walkthroughsEnabled } from "@/lib/prefs";
 import { createLogger, truncate } from "@/lib/logger";
-import type { ElicitationAsk, Event, PlanApprovalPayload } from "@/shared/protocol";
+import type {
+  ElicitationAsk,
+  Event,
+  PendingPlanApproval,
+  PlanApprovalOutcome,
+  PlanApprovalPayload,
+} from "@/shared/protocol";
 import { acquireRun, BRIDGE_DISCONNECTED, releaseRun } from "./active-runs";
 import type { ActiveRun, RunOwner } from "./active-runs";
-import type { PlanApprovalOutcome } from "./loop";
 import type { SubmitPage } from "./prompt";
 import {
   currentBoard,
@@ -127,7 +132,7 @@ export interface StartRunOptions {
    *  (the panel fires an OS notification, the bridge records a pending answer). */
   onAskUser?: (question: string, choices?: string[]) => void;
   /** The run parked on a plan approval — the away notification's cue, same as ask_user. */
-  onPlanApprovalRequest?: (ask: PlanApprovalPayload) => void;
+  onPlanApprovalRequest?: (ask: PendingPlanApproval) => void;
   onActionApproval?: (
     ask: PlanApprovalPayload & { action: string },
   ) => Promise<PlanApprovalOutcome>;
@@ -167,16 +172,14 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
   };
   let interruptionReported = false;
 
-  // A stop (or panel close) while parked answers the safe direction — the plan
-  // a flat "no" (its reject side-effects apply), the elicitation a decline —
-  // so the loop unwinds instead of hanging on a promise nobody resolves. ONE
-  // listener for the whole run: parks install none of their own, so answered
-  // asks leave nothing behind on the signal.
+  // A stop while parked answers the safe direction. Closing a panel leaves
+  // the ask open. ONE listener for the whole run: parks install none of
+  // their own, so answered asks leave nothing behind on the signal.
   run.controller.signal.addEventListener(
     "abort",
     () => {
       if (run.planApproval) {
-        run.planApproval.resolve(false);
+        run.planApproval.resolve({ approved: false });
         run.planApproval = undefined;
       }
       if (run.elicitation) {
@@ -639,7 +642,9 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         history: history.length > 0 ? history : undefined,
         // The conversation's standing plan approval — what an earlier run's
         // gate already said yes to, so a "continue" doesn't re-ask it.
-        ...(meta?.approvedPlan?.length ? { standingPlan: meta.approvedPlan } : {}),
+        ...(meta?.approvedPlan?.length
+          ? { standingPlan: meta.approvedPlan, standingDeferred: meta.deferredSteps }
+          : {}),
         contextWindow,
         previousTabs: previousTabs.length > 0 ? previousTabs : undefined,
         mode: target.resumed === true ? "continued" : adopted ? "adopted" : "own",
@@ -660,9 +665,10 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
           onStepStart: (tool, args) => emit({ type: "step_start", tool, args }),
           onStep: (step) => emit({ type: "step", ...step }),
           onPlan: (plan) => emit({ type: "plan", ...plan }),
-          // The gate's yes is the conversation's, not the run's: persist each
-          // transition so the next run's first plan call doesn't re-ask it.
-          onApprovedPlanChange: (steps) => void recordApprovedPlan(conversationId, steps),
+          // A continuation can recover the approved instructions and the user's
+          // remaining pauses. Permission for a particular click never persists.
+          onApprovedPlanChange: (steps, deferred) =>
+            void recordApprovedPlan(conversationId, steps, deferred),
           onPlanApproval: async (ask) => {
             // MCP relays the consequential action to its user. The plan itself does not pause.
             if (owner === "bridge" && ask.action !== undefined) {
@@ -682,45 +688,40 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
               }
             }
             if (owner !== "panel") return { approved: true };
+            if (signal.aborted) return { approved: false };
             pauseProgress();
-            emit({ type: "plan_approval", ...ask });
-            // Parked runs stall silently otherwise — the user has usually tabbed
-            // away by the time a mid-run replan asks again.
-            onPlanApprovalRequest?.(ask);
-            // Parked means blocked-on-you, not working: the driven tab settles
-            // into the same still "?" an ask_user wait shows, and the board's
-            // pulse stops. The ask rides the board, so a panel that missed the
-            // broadcast still gets the card. An approve re-raises the working
-            // marks; a reject (or stop) ends the run, whose unwind clears them.
-            markRunningAwaiting(run.id, true, ask);
-            trackIndicator(waitAgentIndicator(drivenTabId));
+            const pending = { ...ask, requestId: crypto.randomUUID() };
             return new Promise<PlanApprovalOutcome>((resolve) => {
               run.planApproval = {
-                ask,
-                resolve: (approved, feedback, allowSite) => {
-                  const revision = approved ? undefined : feedback?.trim() || undefined;
-                  // The gate is answered the moment it resolves — approve,
-                  // revise, or reject. The board's ask comes down with it, so
-                  // every panel sees the gate close from storage alone, even
-                  // one the plan_answered broadcast never reached. Approve or
-                  // revise: the run works again, so the working marks return;
-                  // a plain reject ends it — its unwind clears the rest.
+                ask: pending,
+                resolve: (answer) => {
+                  // One accepted answer reaches the writer and every panel, even
+                  // if the panel that sent it has since closed. A stop is not an answer.
+                  if (!signal.aborted) {
+                    emit({
+                      type: "plan_answered",
+                      requestId: pending.requestId,
+                      approved: answer.approved,
+                      ...(answer.feedback ? { feedback: answer.feedback } : {}),
+                    });
+                  }
                   markRunningAwaiting(run.id, false);
                   armProgress();
-                  // A declined action is not a rejected plan: the run goes on
-                  // and tells the model, so the working marks come back and the
-                  // tab is kept.
-                  if (approved || revision || ask.action !== undefined) {
+                  // Declining one action keeps the tab and lets the run continue.
+                  if (answer.approved || answer.feedback || ask.action !== undefined) {
                     trackIndicator(showAgentIndicator(drivenTabId));
                   } else {
                     planRejected = true;
                   }
-                  resolve(
-                    revision ? { approved: false, feedback: revision } : { approved, allowSite },
-                  );
+                  resolve(answer);
                 },
               };
-              // Abort answers "no" — the run-level listener installed at the top.
+              // Park before broadcasting. A panel that missed the event gets the
+              // same request from the board or on reconnect.
+              markRunningAwaiting(run.id, true, pending);
+              trackIndicator(waitAgentIndicator(drivenTabId));
+              emit({ type: "plan_approval", ...pending });
+              onPlanApprovalRequest?.(pending);
             });
           },
           onUsage: (tick) => {
