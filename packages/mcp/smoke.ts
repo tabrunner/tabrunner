@@ -89,6 +89,7 @@ const requests: BridgeRequest[] = [];
 let socket: WebSocket | null = null;
 let metadata: BrokerMetadata | null = null;
 let brokerExited = false;
+let splitPreferredPid: number | undefined;
 const closedClients: string[] = [];
 let delayCleanup = false;
 const deferredCleanup: BridgeRequest[] = [];
@@ -175,6 +176,7 @@ async function request(method: string, clientId?: string): Promise<BridgeRequest
 function startClient(
   name: string,
   faultPreload?: string,
+  runtime = runtimeDir,
 ): {
   client: Client;
   transport: StdioClientTransport;
@@ -184,7 +186,7 @@ function startClient(
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [...(faultPreload ? ["--preload", faultPreload] : []), entry],
-    env,
+    env: { ...env, TABRUNNER_BRIDGE_RUNTIME_DIR: runtime },
     stderr: "inherit",
   });
   clients.push(client);
@@ -1049,19 +1051,74 @@ try {
       await occupied.get(candidate)?.stop(true);
       occupied.delete(candidate);
     }
+    // Start the preferred broker without seeing the alternate, then expose both to clients.
+    const splitRuntime = join(runtimeDir, "split");
+    const preferredOwner = startClient("preferred broker owner", undefined, splitRuntime);
+    await preferredOwner.connected;
+    check(
+      "preferred broker starts offline",
+      (await call(preferredOwner.client, "health")).includes("connected: false"),
+    );
+    const preferredMetadata = `${preferred}.json`;
+    const preferredRecord = await readFile(join(splitRuntime, preferredMetadata), "utf8");
+    splitPreferredPid = (JSON.parse(preferredRecord) as BrokerMetadata).pid;
+    await writeFile(join(runtimeDir, preferredMetadata), preferredRecord, { mode: 0o600 });
+
     // An unrelated broken slot must not mask an authenticated, healthy broker.
     const brokenPath = join(runtimeDir, `${ports.at(-1)}.json`);
     await writeFile(brokenPath, "invalid", { mode: 0o600 });
     const later = startClient("late upgrade");
     await later.connected;
+    const laterHealth = await call(later.client, "health");
     check(
-      "new clients reuse the connected fallback after the preferred port frees",
-      (await call(later.client, "health")).includes(`port: ${alternate}`),
+      "new clients prefer the connected alternate over a live offline broker",
+      laterHealth.includes("connected: true") && laterHealth.includes(`port: ${alternate}`),
     );
     check(
       "skipping broken metadata never overwrites it",
       (await readFile(brokenPath, "utf8")) === "invalid",
     );
+
+    socket.close();
+    await until(
+      async () => (await call(later.client, "health")).includes("connected: false") || undefined,
+      "disconnected alternate",
+    );
+    const waiting = startClient("waiting for Chrome");
+    await waiting.connected;
+    const waitingHealth = await call(waiting.client, "health");
+    check(
+      "a session can wait on the preferred port before Chrome connects",
+      waitingHealth.includes("connected: false") && waitingHealth.includes(`port: ${preferred}`),
+    );
+    readyPort = undefined;
+    socket = await connectExtension(BRIDGE_PROTOCOL_VERSION, alternate);
+    await until(() => (readyPort === alternate ? true : undefined), "reconnected alternate");
+    const recoveredHealth = await call(waiting.client, "health");
+    check(
+      "a waiting session follows Chrome without losing a conversation",
+      recoveredHealth.includes("connected: true") &&
+        recoveredHealth.includes(`port: ${alternate}`) &&
+        !recoveredHealth.includes("new session"),
+    );
+
+    const pausedRun = call(later.client, "run", {
+      task: "keep this session on its original broker",
+    });
+    const pausedRequest = await request("run");
+    reply(pausedRequest, { runId: "split-run", conversationId: "split-conversation" });
+    await pausedRun;
+    socket.close();
+    readyPort = undefined;
+    socket = await connectExtension(BRIDGE_PROTOCOL_VERSION, preferred);
+    await until(() => (readyPort === preferred ? true : undefined), "connected preferred");
+    const pinnedHealth = await call(later.client, "health");
+    check(
+      "an established session holds its bridge while Chrome is disconnected",
+      pinnedHealth.includes("connected: false") && pinnedHealth.includes(`port: ${alternate}`),
+    );
+    socket.close();
+    socket = await connectExtension(BRIDGE_PROTOCOL_VERSION, alternate);
   } finally {
     await Promise.all([...occupied.values()].map((listener) => listener.stop(true)));
     await legacyHttp.stop(true);
@@ -1072,12 +1129,13 @@ try {
   for (const cleanup of deferredCleanup) reply(cleanup, { ok: true });
   for (const client of clients) await client.close().catch(() => undefined);
   socket?.close();
-  // This is the check's own broker PID, from its private runtime directory.
-  if (metadata && !brokerExited) {
+  // Only stop brokers started by this check in its private runtime directories.
+  for (const pid of [brokerExited ? undefined : metadata?.pid, splitPreferredPid]) {
+    if (!pid) continue;
     try {
-      process.kill(metadata.pid, "SIGTERM");
+      process.kill(pid, "SIGTERM");
       await Bun.sleep(200);
-      process.kill(metadata.pid, "SIGKILL");
+      process.kill(pid, "SIGKILL");
     } catch {
       /* already exited */
     }

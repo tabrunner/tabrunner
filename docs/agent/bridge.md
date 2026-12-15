@@ -18,7 +18,8 @@ MCP client B → stdio proxy B ─┘                                 │
                                                               └→ client B's task/tabs
 ```
 
-- Discovery checks for a compatible broker across four consecutive ports before starting one. A short lock in the private runtime directory serializes election across the range. The broker holds it until it publishes the address it bound. A busy port remains untouched.
+- Discovery checks for a compatible broker across four consecutive ports before starting one. It prefers a broker whose authenticated health endpoint confirms a browser connection. A client still waiting for its first connection checks again on its next tool call. Once connected, it keeps its broker while that process is reachable, even if the browser drops off.
+- A short lock in the private runtime directory serializes election across the range. The broker holds it until it publishes the address it bound. A busy port remains untouched.
 - The broker publishes its random HTTP address, bearer token, version, protocol version
   and pid under `~/.tabrunner/mcp/<port>.json`. The folder is private (0700), the file is
   private (0600), and readers reject unsafe ownership, permissions or non-local URLs.
