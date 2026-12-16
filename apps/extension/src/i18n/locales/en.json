@@ -1074,7 +1074,11 @@
     "settledFailed": "Task failed",
     "settledHint": "Open TabRunner to see the result",
     "dismiss": "Dismiss",
-    "chats": "Chats ({{count}})"
+    "openChats": "Open chats: {{summary}}",
+    "needsYouCount_one": "{{count}} needs you",
+    "needsYouCount_other": "{{count}} need you",
+    "workingCount": "{{count}} running",
+    "queuedCount": "{{count}} queued"
   },
   "board": {
     "title": "Other chats",
@@ -1093,7 +1097,7 @@
     "planApproval": "Uncheck a step to have TabRunner ask you just before it runs.",
     "planChanges": "Use the step menus to request several changes in one message.",
     "planExpand": "Press E to expand or collapse plans.",
-    "widget": "Use Chats in the floating widget to switch without leaving the page.",
+    "widget": "Click the summary in the floating widget to choose a chat.",
     "board": "To switch chats, click its name under Other chats. The task keeps running.",
     "memory": "Review or delete facts TabRunner learned in Settings → Memory.",
     "usage": "With a subscription, see 5-hour and weekly use at the bottom of the model picker.",

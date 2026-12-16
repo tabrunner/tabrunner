@@ -689,23 +689,47 @@ function boardToWidget(board: RunBoard): WidgetState | null {
   const activities = conversationActivity(board);
   const lead = activities.values().next().value;
   if (!lead) return null;
+  const common = {
+    mode: "ambient" as const,
+    openFailedText: i18n.t("widget.openFailed"),
+    awaiting: lead.state === "needsYou",
+    hideLabel: i18n.t("widget.hide"),
+    hideHint: i18n.t("widget.hideHint"),
+    expandHint: i18n.t("widget.expandHint"),
+  };
+  if (activities.size > 1) {
+    const counts = { needsYou: 0, working: 0, queued: 0 };
+    for (const { state } of activities.values()) counts[state]++;
+    const summary = [];
+    if (counts.needsYou) {
+      summary.push({
+        label: i18n.t("widget.needsYouCount", { count: counts.needsYou }),
+        attention: true,
+      });
+    }
+    if (counts.working)
+      summary.push({ label: i18n.t("widget.workingCount", { count: counts.working }) });
+    if (counts.queued)
+      summary.push({ label: i18n.t("widget.queuedCount", { count: counts.queued }) });
+    return {
+      ...common,
+      task: "",
+      awaitingText: "",
+      summary,
+      openHint: i18n.t("widget.openChats", {
+        summary: summary.map(({ label }) => label).join(", "),
+      }),
+    };
+  }
   const excerpt = truncate(lead.task, 120);
   const title = conversationTitles.get(lead.id) || excerpt;
   return {
-    mode: "ambient",
+    ...common,
     task: title,
     ...(title !== excerpt ? { taskTip: excerpt } : {}),
-    ...(activities.size > 1
-      ? { chatListLabel: i18n.t("widget.chats", { count: activities.size }) }
-      : {}),
-    openFailedText: i18n.t("widget.openFailed"),
-    awaiting: lead.state === "needsYou",
     awaitingText:
       lead.state === "queued" ? i18n.t("board.queued", { position: lead.position }) : "",
-    hideLabel: i18n.t("widget.hide"),
     openHint: i18n.t("widget.openChat", { title }),
-    hideHint: i18n.t("widget.hideHint"),
-    expandHint: i18n.t("widget.expandHint"),
   };
 }
 

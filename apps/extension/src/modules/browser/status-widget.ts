@@ -61,8 +61,8 @@ export interface WidgetState {
    *  instead — the tooltip's identity. Absent when the headline already is
    *  the excerpt. */
   taskTip?: string;
-  /** Opens the list in the panel. Absent when there is only one chat. */
-  chatListLabel?: string;
+  /** Counts by state instead of a headline when more than one chat is active. */
+  summary?: { label: string; attention?: boolean }[];
   openFailedText?: string;
   /** Parked on the user's answer — the pulse becomes a still "?". */
   awaiting: boolean;
@@ -169,7 +169,7 @@ export function paintWidget(hostId: string, state: WidgetState): void {
      pass recolors here too. */
   style.textContent = `
     .pill {
-      display: flex; align-items: center;
+      display: flex; align-items: center; box-sizing: border-box;
       max-width: calc(100vw - 24px);
       padding: 6px 8px 6px 10px; border-radius: 9999px;
       background: #0b1224ee; color: #e8eefb;
@@ -178,6 +178,7 @@ export function paintWidget(hostId: string, state: WidgetState): void {
          emerald ring is what keeps the silhouette an object. */
       box-shadow: 0 2px 12px #0000004d, 0 0 0 1px #34d39966;
     }
+    .pill.many { border-radius: 14px; }
     /* A failed receipt wears its own ring — emerald would read as success. */
     .pill.bad { box-shadow: 0 2px 12px #0000004d, 0 0 0 1px #dc262666; }
     .pill:has(.open:hover), .pill:has(.open:focus-visible) { background: #0b1224; }
@@ -187,8 +188,9 @@ export function paintWidget(hostId: string, state: WidgetState): void {
     .open {
       display: flex; align-items: center; gap: 8px; min-width: 0;
       border: 0; background: transparent; color: inherit; font: inherit;
-      padding: 0; cursor: pointer;
+      padding: 0; min-height: 24px; cursor: pointer;
     }
+    .open:active { opacity: .8; }
     .open:focus-visible { outline: 2px solid #6ee7b7; outline-offset: 2px; border-radius: 9999px; }
     /* Set around an agent click — see withMarksClickThrough in indicator.ts.
        Covers the driven tab's own badge and the moment a switch_tab leaves an
@@ -211,15 +213,21 @@ export function paintWidget(hostId: string, state: WidgetState): void {
     @media (prefers-reduced-motion: reduce) { .dot { animation: none } }
     .brand { flex: none; color: #6ee7b7; }
     .task { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chats, .btn {
+    .summary { display: flex; flex-wrap: wrap; gap: 3px 6px; min-width: 0; text-align: left; }
+    .summary span { padding: 2px 5px; border-radius: 5px; background: #ffffff0d; }
+    .summary .attention { background: #fbbf2426; color: #fcd34d; font-weight: 600; }
+    .arrow {
+      flex: none; width: 5px; height: 5px; margin-right: 5px;
+      border: solid #6ee7b7; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+    }
+    .btn {
       flex: none; border: 0; border-radius: 9999px; padding: 5px 8px; min-height: 24px;
       background: transparent; color: #6ee7b7; font: inherit; cursor: pointer;
     }
-    .chats { margin-left: 6px; background: #34d39926; }
-    .chats:hover, .btn:hover { background: #34d39933; color: #e8eefb; }
-    .chats:active, .btn:active { background: #34d39955; }
-    .chats:focus-visible, .btn:focus-visible, .mini:focus-visible { outline: 2px solid #6ee7b7; }
-    .chats:disabled, .open:disabled { cursor: wait; opacity: .7; }
+    .btn:hover { background: #34d39933; color: #e8eefb; }
+    .btn:active { background: #34d39955; }
+    .btn:focus-visible, .mini:focus-visible { outline: 2px solid #6ee7b7; }
+    .open:disabled { cursor: wait; opacity: .7; }
     .mini {
       display: flex; align-items: center; justify-content: center;
       width: 28px; height: 28px; border: 0; border-radius: 9999px; padding: 0;
@@ -248,67 +256,73 @@ export function paintWidget(hostId: string, state: WidgetState): void {
   };
 
   const pill = document.createElement("div");
-  pill.className = state.settle && !state.settle.ok ? "pill bad" : "pill";
-  // The headline opens one chat. The list and Hide are separate controls.
+  pill.className = "pill";
+  if (state.summary) pill.classList.add("many");
+  if (state.settle && !state.settle.ok) pill.classList.add("bad");
+
   const open = document.createElement("button");
   open.className = "open";
   open.type = "button";
   open.title = state.openHint;
   open.setAttribute("aria-label", state.openHint);
-  // Self-identifying on unrelated pages — but only the ambient voice needs it:
-  // the driven badge's sentence already names TabRunner.
+
   const text = document.createElement("span");
-  text.className = "task";
-  // Parked: the state leads ("Waiting for your approval"), the task excerpt
-  // keeps the tooltip. Settled: the receipt. Working: the excerpt, as always.
   const headline = state.awaitingText || (state.settle ? state.settle.text : state.task);
-  text.textContent = headline;
-  const openView = async (button: HTMLButtonElement, action: "conversation" | "chats") => {
-    button.disabled = true;
-    try {
-      return (await chrome.runtime.sendMessage({ type: "tabrunner-mark", action })) === true;
-    } catch {
-      return false;
-    } finally {
-      button.disabled = false;
+  const paintText = (failure?: string): void => {
+    if (state.summary && !failure) {
+      text.className = "summary";
+      text.replaceChildren(
+        ...state.summary.map(({ label, attention }) => {
+          const status = document.createElement("span");
+          if (attention) status.className = "attention";
+          status.textContent = label;
+          return status;
+        }),
+      );
+    } else {
+      text.className = "task";
+      text.textContent = failure ?? headline;
     }
   };
+  paintText();
+
   open.addEventListener("click", async () => {
     if (state.mode === "ambient" && !state.settle) {
-      const ok = await openView(open, "conversation");
-      text.textContent = ok ? headline : (state.openFailedText ?? headline);
-      open.setAttribute(
-        "aria-label",
-        ok ? state.openHint : (state.openFailedText ?? state.openHint),
-      );
+      open.disabled = true;
+      const action = state.summary ? "chats" : "conversation";
+      let opened = false;
+      try {
+        opened = (await chrome.runtime.sendMessage({ type: "tabrunner-mark", action })) === true;
+      } catch {
+        // The page may still show this pill after an extension reload.
+      } finally {
+        open.disabled = false;
+      }
+      const failure = opened ? undefined : state.openFailedText;
+      paintText(failure);
+      open.setAttribute("aria-label", failure ?? state.openHint);
       return;
     }
     void chrome.runtime.sendMessage({ type: "tabrunner-mark", action: "open" });
     if (state.settle) host.remove();
   });
-  if (state.mode === "ambient" && !state.settle) text.title = state.taskTip ?? state.task;
-  open.append(makeStatus());
+
+  if (!state.summary) open.append(makeStatus());
   if (state.mode === "ambient") {
     const brand = document.createElement("span");
     brand.className = "brand";
     brand.textContent = "TabRunner ·";
     open.appendChild(brand);
+    if (!state.summary && !state.settle) text.title = state.taskTip ?? state.task;
   }
   open.appendChild(text);
-  pill.appendChild(open);
-  const chatListLabel = state.chatListLabel;
-  if (chatListLabel) {
-    const chats = document.createElement("button");
-    chats.className = "chats";
-    chats.type = "button";
-    chats.textContent = chatListLabel;
-    chats.setAttribute("aria-live", "polite");
-    chats.addEventListener("click", async () => {
-      const ok = await openView(chats, "chats");
-      chats.textContent = ok ? chatListLabel : (state.openFailedText ?? chatListLabel);
-    });
-    pill.appendChild(chats);
+  if (state.summary) {
+    const arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    open.append(arrow);
   }
+  pill.appendChild(open);
   // Collapsed form: just the status mark in a small round button — still
   // blinking while working, and the way back to the pill.
   const mini = document.createElement("button");

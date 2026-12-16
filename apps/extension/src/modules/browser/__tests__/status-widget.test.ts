@@ -18,6 +18,12 @@ const BASE: WidgetState = {
   expandHint: "Expand hint",
 };
 
+const SUMMARY = [
+  { label: "2 need you", attention: true },
+  { label: "3 running" },
+  { label: "1 queued" },
+];
+
 const SETTLED: Partial<WidgetState> = {
   settle: { ok: true, text: "Task finished", clearAfterMs: 6000 },
   hideLabel: "✕",
@@ -97,7 +103,7 @@ describe("status widget collapse", () => {
   it("a repaint keeps the collapsed state", () => {
     paint();
     parts().hide.click();
-    paint({ chatListLabel: "Chats (2)" }); // board content changed — the worker re-injects
+    paint({ summary: SUMMARY }); // board content changed — the worker re-injects
 
     const { pill, mini } = parts();
     expect(visible(pill)).toBe(false);
@@ -136,17 +142,25 @@ describe("status widget collapse", () => {
       runtime: { sendMessage },
     };
     try {
-      paint({ chatListLabel: "Chats (2)" });
+      paint();
       expect(parts().open.textContent).toContain("Summarize the thread");
       parts().open.click();
       expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
         type: "tabrunner-mark",
         action: "conversation",
       });
-      const chats = host().shadowRoot?.querySelector<HTMLButtonElement>(".chats");
-      expect(chats?.textContent).toBe("Chats (2)");
+      paint({ summary: SUMMARY, awaiting: true });
+      const { open } = parts();
+      expect(open.textContent).not.toContain("Summarize the thread");
+      expect([...open.querySelectorAll(".summary span")].map((el) => el.textContent)).toEqual([
+        "2 need you",
+        "3 running",
+        "1 queued",
+      ]);
+      expect(open.querySelector(".attention")?.textContent).toBe("2 need you");
+      expect(open.querySelector(".dot")).toBeNull();
       sendMessage.mockClear();
-      chats?.click();
+      open.click();
       expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
         type: "tabrunner-mark",
         action: "chats",
@@ -170,12 +184,12 @@ describe("status widget collapse", () => {
       runtime: { sendMessage: vi.fn().mockResolvedValue(false) },
     };
     try {
-      paint({ chatListLabel: "Chats (2)", openFailedText: "Open from the toolbar" });
-      const chats = host().shadowRoot?.querySelector<HTMLButtonElement>(".chats");
-      chats?.click();
-      expect(chats?.disabled).toBe(true);
-      await vi.waitFor(() => expect(chats?.textContent).toBe("Open from the toolbar"));
-      expect(chats?.disabled).toBe(false);
+      paint({ summary: SUMMARY, openFailedText: "Open from the toolbar" });
+      const { open } = parts();
+      open.click();
+      expect(open.disabled).toBe(true);
+      await vi.waitFor(() => expect(open.textContent).toContain("Open from the toolbar"));
+      expect(open.disabled).toBe(false);
     } finally {
       (globalThis as Record<string, unknown>).chrome = chromeBackup;
     }
@@ -298,11 +312,11 @@ describe("the settled receipt", () => {
     vi.useFakeTimers();
     paint(SETTLED);
     // The next run starts before the receipt's timer fires — its pill replaces it.
-    paint({ chatListLabel: "Chats (2)" });
+    paint({ summary: SUMMARY });
 
     vi.advanceTimersByTime(6000);
     expect(document.getElementById(HOST_ID)).not.toBeNull();
-    expect(parts().open.textContent).toContain("Summarize the thread");
+    expect(parts().open.textContent).toContain("2 need you");
   });
 });
 

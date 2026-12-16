@@ -1074,7 +1074,11 @@
     "settledFailed": "A tarefa falhou",
     "settledHint": "Abrir o TabRunner para ver o resultado",
     "dismiss": "Dispensar",
-    "chats": "Conversas ({{count}})"
+    "openChats": "Abrir conversas: {{summary}}",
+    "needsYouCount_one": "{{count}} precisa de você",
+    "needsYouCount_other": "{{count}} precisam de você",
+    "workingCount": "{{count}} em andamento",
+    "queuedCount": "{{count}} na fila"
   },
   "board": {
     "title": "Outras conversas",
@@ -1093,7 +1097,7 @@
     "planApproval": "Desmarque uma etapa para o TabRunner pedir sua confirmação na hora.",
     "planChanges": "Use o menu de cada etapa para pedir várias mudanças em uma só mensagem.",
     "planExpand": "Pressione E para abrir ou recolher os planos.",
-    "widget": "Use Conversas na faixa flutuante para trocar de chat sem sair da página.",
+    "widget": "Clique no resumo da faixa flutuante para escolher uma conversa.",
     "board": "Clique no nome em Outras conversas para trocar de conversa. A tarefa continua.",
     "memory": "Revise ou apague o que o TabRunner aprendeu em Configurações → Memória.",
     "usage": "Com uma assinatura, confira o uso de 5 horas e semanal no fim do seletor de modelos.",

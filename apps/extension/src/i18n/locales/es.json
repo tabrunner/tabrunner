@@ -1074,7 +1074,11 @@
     "settledFailed": "La tarea falló",
     "settledHint": "Abrir TabRunner para ver el resultado",
     "dismiss": "Descartar",
-    "chats": "Chats ({{count}})"
+    "openChats": "Abrir chats: {{summary}}",
+    "needsYouCount_one": "{{count}} necesita tu atención",
+    "needsYouCount_other": "{{count}} necesitan tu atención",
+    "workingCount": "{{count}} en curso",
+    "queuedCount": "{{count}} en cola"
   },
   "board": {
     "title": "Otros chats",
@@ -1093,7 +1097,7 @@
     "planApproval": "Desmarca un paso para que TabRunner te pida confirmación justo antes de hacerlo.",
     "planChanges": "Usa el menú de cada paso para pedir varios cambios en un solo mensaje.",
     "planExpand": "Pulsa E para abrir o cerrar los planes.",
-    "widget": "Pulsa Chats en el aviso flotante para cambiar de chat sin salir de la página.",
+    "widget": "Pulsa el resumen del aviso flotante para elegir un chat.",
     "board": "Pulsa el nombre en Otros chats para cambiar de chat. La tarea sigue en marcha.",
     "memory": "Revisa o borra lo que TabRunner ha aprendido en Configuración → Memoria.",
     "usage": "Con una suscripción, consulta el uso de 5 horas y semanal al final del selector de modelos.",

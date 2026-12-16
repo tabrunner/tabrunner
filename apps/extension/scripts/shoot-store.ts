@@ -259,28 +259,18 @@ async function injectBadge(page: Page) {
   );
 }
 
-async function injectWidget(page: Page, task: string, chats: string) {
-  await page.evaluate(
-    (css, dot, t, label) => {
-      const el = document.createElement("div");
-      // One mark, one corner: the ambient pill lives top-right with the badge.
-      el.style.cssText = `position:fixed;top:12px;right:12px;z-index:2147483647;${css}`;
-      // The pill's content IS the open control — there is no Open button.
-      el.innerHTML =
-        `<span style="${dot}"></span>` +
-        `<span style="color:#6ee7b7">TabRunner ·</span>` +
-        `<span style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t}</span>` +
-        (label
-          ? `<span style="padding:5px 8px;border-radius:9999px;background:#34d39926;color:#6ee7b7">${label}</span>`
-          : "") +
-        `<span style="color:#6ee7b7;padding:3px 8px">Hide</span>`;
-      document.body.appendChild(el);
-    },
-    BADGE_CSS,
-    AMBER_DOT,
-    task,
-    chats,
-  );
+async function injectWidget(page: Page) {
+  await page.evaluate((css) => {
+    const el = document.createElement("div");
+    el.style.cssText = `position:fixed;top:12px;right:12px;z-index:2147483647;${css};border-radius:14px`;
+    el.innerHTML =
+      `<span style="color:#6ee7b7">TabRunner ·</span>` +
+      `<span style="padding:2px 5px;border-radius:5px;background:#fbbf2426;color:#fcd34d;font-weight:600">1 needs you</span>` +
+      `<span style="padding:2px 5px;border-radius:5px;background:#ffffff0d">1 running</span>` +
+      `<span style="height:5px;width:5px;border:solid #6ee7b7;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)"></span>` +
+      `<span style="color:#6ee7b7;padding:5px 8px">Hide</span>`;
+    document.body.appendChild(el);
+  }, BADGE_CSS);
 }
 
 // ── shooting ────────────────────────────────────────────────────────────────
@@ -295,8 +285,7 @@ async function shootPage(url: string, mark?: "badge" | "widget"): Promise<string
   });
   await new Promise((r) => setTimeout(r, 800));
   if (mark === "badge") await injectBadge(page);
-  if (mark === "widget")
-    await injectWidget(page, "what are the top stories on Hacker N…", "Chats (2)");
+  if (mark === "widget") await injectWidget(page);
   const buf = await page.screenshot({ encoding: "base64" });
   await page.close();
   return String(buf);
