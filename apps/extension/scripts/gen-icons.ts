@@ -10,7 +10,7 @@
 // The OG card is the same comet-ice composition as the site's
 // (site/scripts/gen-og.ts) — deep-field ground, star field, comet-tab mark,
 // the tagline in Unbounded. The two cards must not drift.
-import { Resvg } from "@resvg/resvg-js";
+import { renderSvg } from "@ideare/kit/resvg";
 import { cometSvg, tileIconSvg } from "../src/shared/logo.ts";
 
 const ROOT = `${import.meta.dir}/..`;
@@ -20,11 +20,11 @@ const FONTS = ["Unbounded.ttf", "Figtree.ttf", "JetBrainsMono.ttf"].map(
 );
 
 function renderPng(svg: string, width: number, withText = false): Buffer {
-  const r = new Resvg(svg, {
-    fitTo: { mode: "width", value: width },
-    font: withText ? { fontFiles: FONTS, loadSystemFonts: false } : { loadSystemFonts: true },
-  });
-  return Buffer.from(r.render().asPng());
+  return renderSvg(
+    svg,
+    width,
+    withText ? { fontFiles: FONTS, loadSystemFonts: false } : { loadSystemFonts: true },
+  ).asPng();
 }
 
 // ── social OG image (1200×630) — upload manually as the GitHub repo's social preview ──
