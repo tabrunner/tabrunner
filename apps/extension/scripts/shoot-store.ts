@@ -259,9 +259,9 @@ async function injectBadge(page: Page) {
   );
 }
 
-async function injectWidget(page: Page, task: string, queued: string) {
+async function injectWidget(page: Page, task: string, chats: string) {
   await page.evaluate(
-    (css, dot, t, q) => {
+    (css, dot, t, label) => {
       const el = document.createElement("div");
       // One mark, one corner: the ambient pill lives top-right with the badge.
       el.style.cssText = `position:fixed;top:12px;right:12px;z-index:2147483647;${css}`;
@@ -270,8 +270,8 @@ async function injectWidget(page: Page, task: string, queued: string) {
         `<span style="${dot}"></span>` +
         `<span style="color:#6ee7b7">TabRunner ·</span>` +
         `<span style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t}</span>` +
-        (q
-          ? `<span style="padding:1px 6px;border-radius:9999px;background:#fbbf2426;color:#fcd34d;font-size:11px">${q}</span>`
+        (label
+          ? `<span style="padding:5px 8px;border-radius:9999px;background:#34d39926;color:#6ee7b7">${label}</span>`
           : "") +
         `<span style="color:#6ee7b7;padding:3px 8px">Hide</span>`;
       document.body.appendChild(el);
@@ -279,7 +279,7 @@ async function injectWidget(page: Page, task: string, queued: string) {
     BADGE_CSS,
     AMBER_DOT,
     task,
-    queued,
+    chats,
   );
 }
 
@@ -296,7 +296,7 @@ async function shootPage(url: string, mark?: "badge" | "widget"): Promise<string
   await new Promise((r) => setTimeout(r, 800));
   if (mark === "badge") await injectBadge(page);
   if (mark === "widget")
-    await injectWidget(page, "what are the top stories on Hacker N…", "+1 queued");
+    await injectWidget(page, "what are the top stories on Hacker N…", "Chats (2)");
   const buf = await page.screenshot({ encoding: "base64" });
   await page.close();
   return String(buf);

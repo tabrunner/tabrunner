@@ -10,7 +10,6 @@ const HOST_ID = "tabrunner-status-widget";
 const BASE: WidgetState = {
   mode: "ambient",
   task: "Summarize the thread",
-  queuedText: "",
   awaiting: false,
   awaitingText: "",
   hideLabel: "Hide",
@@ -98,7 +97,7 @@ describe("status widget collapse", () => {
   it("a repaint keeps the collapsed state", () => {
     paint();
     parts().hide.click();
-    paint({ queuedText: "+1 queued" }); // board content changed — the worker re-injects
+    paint({ chatListLabel: "Chats (2)" }); // board content changed — the worker re-injects
 
     const { pill, mini } = parts();
     expect(visible(pill)).toBe(false);
@@ -129,20 +128,29 @@ describe("status widget collapse", () => {
     expect(document.getElementById(HOST_ID)).toBeNull();
   });
 
-  it("the pill's whole body opens the panel, and hide only hides", () => {
-    const sendMessage = vi.fn();
+  it("opens the chat or its list without sending the other action, and only hides on Hide", () => {
+    const sendMessage = vi.fn().mockResolvedValue(true);
     const chromeBackup = globalThis.chrome;
     (globalThis as Record<string, unknown>).chrome = {
       ...chromeBackup,
       runtime: { sendMessage },
     };
     try {
-      paint();
-      // Dot, name, task and queue count all sit inside the one open control —
-      // the pill is the target, not a small labeled button within it.
+      paint({ chatListLabel: "Chats (2)" });
       expect(parts().open.textContent).toContain("Summarize the thread");
       parts().open.click();
-      expect(sendMessage).toHaveBeenCalledWith({ type: "tabrunner-mark", action: "open" });
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "tabrunner-mark",
+        action: "conversation",
+      });
+      const chats = host().shadowRoot?.querySelector<HTMLButtonElement>(".chats");
+      expect(chats?.textContent).toBe("Chats (2)");
+      sendMessage.mockClear();
+      chats?.click();
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "tabrunner-mark",
+        action: "chats",
+      });
 
       // Hide is its sibling, not its child: hiding must never also jump you to
       // the panel (and a nested button would be invalid markup besides).
@@ -150,6 +158,24 @@ describe("status widget collapse", () => {
       parts().hide.click();
       expect(sendMessage).not.toHaveBeenCalled();
       expect(visible(parts().pill)).toBe(false);
+    } finally {
+      (globalThis as Record<string, unknown>).chrome = chromeBackup;
+    }
+  });
+
+  it("gives a way back if Chrome refuses to open the chat list", async () => {
+    const chromeBackup = globalThis.chrome;
+    (globalThis as Record<string, unknown>).chrome = {
+      ...chromeBackup,
+      runtime: { sendMessage: vi.fn().mockResolvedValue(false) },
+    };
+    try {
+      paint({ chatListLabel: "Chats (2)", openFailedText: "Open from the toolbar" });
+      const chats = host().shadowRoot?.querySelector<HTMLButtonElement>(".chats");
+      chats?.click();
+      expect(chats?.disabled).toBe(true);
+      await vi.waitFor(() => expect(chats?.textContent).toBe("Open from the toolbar"));
+      expect(chats?.disabled).toBe(false);
     } finally {
       (globalThis as Record<string, unknown>).chrome = chromeBackup;
     }
@@ -272,7 +298,7 @@ describe("the settled receipt", () => {
     vi.useFakeTimers();
     paint(SETTLED);
     // The next run starts before the receipt's timer fires — its pill replaces it.
-    paint({ queuedText: "+1 queued" });
+    paint({ chatListLabel: "Chats (2)" });
 
     vi.advanceTimersByTime(6000);
     expect(document.getElementById(HOST_ID)).not.toBeNull();

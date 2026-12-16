@@ -61,8 +61,9 @@ export interface WidgetState {
    *  instead — the tooltip's identity. Absent when the headline already is
    *  the excerpt. */
   taskTip?: string;
-  /** "+N queued" chip text — empty when nothing waits. */
-  queuedText: string;
+  /** Opens the list in the panel. Absent when there is only one chat. */
+  chatListLabel?: string;
+  openFailedText?: string;
   /** Parked on the user's answer — the pulse becomes a still "?". */
   awaiting: boolean;
   /** What the task line says while parked ("" keeps the task excerpt): a parked
@@ -75,7 +76,7 @@ export interface WidgetState {
    *  page and cannot see this module's constants. */
   settle?: { ok: boolean; text: string; clearAfterMs: number };
   hideLabel: string;
-  /** The pill's own tooltip — clicking anywhere on it opens the panel. */
+  /** Names the main open control. */
   openHint: string;
   /** Collapse-to-dot tooltip; the dot's own tooltip is `expandHint`. */
   hideHint: string;
@@ -210,16 +211,15 @@ export function paintWidget(hostId: string, state: WidgetState): void {
     @media (prefers-reduced-motion: reduce) { .dot { animation: none } }
     .brand { flex: none; color: #6ee7b7; }
     .task { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .queued {
-      flex: none; padding: 1px 6px; border-radius: 9999px;
-      /* A count is measurement — gold, not the emerald that means motion. */
-      background: #fbbf2426; color: #fcd34d; font-size: 11px;
-    }
-    .btn {
-      flex: none; border: 0; border-radius: 9999px; padding: 5px 10px;
+    .chats, .btn {
+      flex: none; border: 0; border-radius: 9999px; padding: 5px 8px; min-height: 24px;
       background: transparent; color: #6ee7b7; font: inherit; cursor: pointer;
     }
-    .btn:hover { background: #34d39933; color: #e8eefb; }
+    .chats { margin-left: 6px; background: #34d39926; }
+    .chats:hover, .btn:hover { background: #34d39933; color: #e8eefb; }
+    .chats:active, .btn:active { background: #34d39955; }
+    .chats:focus-visible, .btn:focus-visible, .mini:focus-visible { outline: 2px solid #6ee7b7; }
+    .chats:disabled, .open:disabled { cursor: wait; opacity: .7; }
     .mini {
       display: flex; align-items: center; justify-content: center;
       width: 28px; height: 28px; border: 0; border-radius: 9999px; padding: 0;
@@ -249,28 +249,43 @@ export function paintWidget(hostId: string, state: WidgetState): void {
 
   const pill = document.createElement("div");
   pill.className = state.settle && !state.settle.ok ? "pill bad" : "pill";
-  // Everything but Hide is the way back, like every mark — a labeled "Open"
-  // button inside a clickable pill was two controls for one action, and the
-  // pill is the bigger target.
+  // The headline opens one chat. The list and Hide are separate controls.
   const open = document.createElement("button");
   open.className = "open";
   open.type = "button";
   open.title = state.openHint;
   open.setAttribute("aria-label", state.openHint);
-  open.addEventListener("click", () => {
-    void chrome.runtime.sendMessage({ type: "tabrunner-mark", action: "open" });
-    // A read receipt is a read receipt: the panel is opening with the result in
-    // it, so the pill has nothing left to say. Only the receipt goes — a live
-    // run's pill is a status, and status outlives the glance you gave it.
-    if (state.settle) host.remove();
-  });
   // Self-identifying on unrelated pages — but only the ambient voice needs it:
   // the driven badge's sentence already names TabRunner.
   const text = document.createElement("span");
   text.className = "task";
   // Parked: the state leads ("Waiting for your approval"), the task excerpt
   // keeps the tooltip. Settled: the receipt. Working: the excerpt, as always.
-  text.textContent = state.awaitingText || (state.settle ? state.settle.text : state.task);
+  const headline = state.awaitingText || (state.settle ? state.settle.text : state.task);
+  text.textContent = headline;
+  const openView = async (button: HTMLButtonElement, action: "conversation" | "chats") => {
+    button.disabled = true;
+    try {
+      return (await chrome.runtime.sendMessage({ type: "tabrunner-mark", action })) === true;
+    } catch {
+      return false;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  open.addEventListener("click", async () => {
+    if (state.mode === "ambient" && !state.settle) {
+      const ok = await openView(open, "conversation");
+      text.textContent = ok ? headline : (state.openFailedText ?? headline);
+      open.setAttribute(
+        "aria-label",
+        ok ? state.openHint : (state.openFailedText ?? state.openHint),
+      );
+      return;
+    }
+    void chrome.runtime.sendMessage({ type: "tabrunner-mark", action: "open" });
+    if (state.settle) host.remove();
+  });
   if (state.mode === "ambient" && !state.settle) text.title = state.taskTip ?? state.task;
   open.append(makeStatus());
   if (state.mode === "ambient") {
@@ -280,13 +295,20 @@ export function paintWidget(hostId: string, state: WidgetState): void {
     open.appendChild(brand);
   }
   open.appendChild(text);
-  if (state.queuedText) {
-    const queued = document.createElement("span");
-    queued.className = "queued";
-    queued.textContent = state.queuedText;
-    open.appendChild(queued);
-  }
   pill.appendChild(open);
+  const chatListLabel = state.chatListLabel;
+  if (chatListLabel) {
+    const chats = document.createElement("button");
+    chats.className = "chats";
+    chats.type = "button";
+    chats.textContent = chatListLabel;
+    chats.setAttribute("aria-live", "polite");
+    chats.addEventListener("click", async () => {
+      const ok = await openView(chats, "chats");
+      chats.textContent = ok ? chatListLabel : (state.openFailedText ?? chatListLabel);
+    });
+    pill.appendChild(chats);
+  }
   // Collapsed form: just the status mark in a small round button — still
   // blinking while working, and the way back to the pill.
   const mini = document.createElement("button");
@@ -348,7 +370,6 @@ export function settleState(outcome: SettleOutcome, mode: "driven" | "ambient"):
   return {
     mode,
     task: "",
-    queuedText: "",
     awaiting: false,
     awaitingText: "",
     settle: {

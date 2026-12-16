@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useConversationStore } from "./store";
+import { navigationBusy, useConversationStore } from "./store";
+import { conversationActivity, type ConversationActivity } from "../activity";
+import { ActivityLabel } from "./RunBoard";
 import type { ConversationMeta } from "../conversations";
 import { describeRecurrence, type Schedule } from "@/modules/schedule";
 import { useSchedules } from "@/modules/schedule/ui";
@@ -19,85 +21,44 @@ function BackIcon() {
   );
 }
 
-function HistoryIcon() {
-  return (
-    <Icon>
-      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-      <path d="M3 3v5h5M12 7v5l3.5 2" />
-    </Icon>
-  );
-}
-
-/**
- * Why the panel may not leave this thread right now, as the tooltip that says
- * so — undefined when it may. Both controls in this row switch conversations
- * (New Chat outright, History by way of a row), and every window follows the
- * open one, so leaving does not just move this panel: it takes the others off
- * a run somebody may be watching, plan card and all.
- *
- * `status`, not `runsHere`: it means this panel is drawing the stream, so the
- * run is the thing on screen. A schedule's or the bridge's run deliberately
- * does not count — it sends this panel nothing, the transcript refetch keeps
- * the thread current on its own, and the board and the toolbar badge go on
- * saying it is alive. Holding the extension shut for the length of an
- * overnight schedule would cost more than it protects.
- *
- * It is no longer "the stream would be misrouted". That stopped being true
- * when run events started carrying the conversation they belong to, and a
- * panel showing another thread began dropping them.
- */
-function useSwitchBlocked(): string | undefined {
+export function ConversationToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
-  const running = useConversationStore((s) => s.status === "running");
-  return running ? t("sidepanel.busyRunning") : undefined;
-}
-
-/** Quiet icon toggle to browse the stored transcripts. */
-export function HistoryToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const { t } = useTranslation();
-  const blocked = useSwitchBlocked();
-
   return (
     <Button
       variant="ghost"
       size="sm"
-      className={`shrink-0 px-1.5 ${open ? "bg-neutral-100 dark:bg-neutral-800" : ""}`}
-      disabled={blocked !== undefined}
-      aria-pressed={open}
-      title={blocked ?? t("history.title")}
-      aria-label={t("history.title")}
+      className="flex shrink-0 items-center gap-1 px-1.5"
+      aria-expanded={open}
       onClick={onToggle}
     >
-      <HistoryIcon />
+      {open && <BackIcon />}
+      {t(open ? "history.back" : "history.title")}
     </Button>
   );
 }
 
-/**
- * The panel's most-used action, so it gets the row's end slot, a label, and the
- * outline weight — the rare utilities sit together to its left, quiet.
- */
-export function NewChatButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+export function NewChatButton({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
-  const blocked = useSwitchBlocked();
+  const busy = useConversationStore(navigationBusy);
   const newConversation = useConversationStore((s) => s.newConversation);
-  // Only emptiness matters here — select the boolean, not the whole array.
-  const empty = useConversationStore((s) => s.messages.length === 0);
+  const fresh = useConversationStore((s) => s.activeId === null);
+  const label = t("history.newChat");
 
   return (
     <Button
       variant="outline"
       size="sm"
-      className="ml-1 flex shrink-0 items-center gap-1"
-      disabled={blocked !== undefined || (empty && !open)}
-      title={blocked ?? t("history.newChat")}
+      className="flex shrink-0 items-center gap-1 px-1.5"
+      disabled={busy || (fresh && !open)}
+      title={busy ? t("sidepanel.busySending") : label}
+      aria-label={label}
       onClick={() => {
         newConversation();
-        if (open) onToggle();
+        onClose();
       }}
     >
       <PlusIcon />
-      {t("history.newChat")}
+      <span className="hidden min-[520px]:inline">{label}</span>
     </Button>
   );
 }
@@ -120,12 +81,16 @@ function relativeTime(ts: number, locale: string): string {
 function ConversationRow({
   conversation,
   active,
+  activity,
+  busy,
   schedule,
   onOpen,
   onDelete,
 }: {
   conversation: ConversationMeta;
   active: boolean;
+  activity?: ConversationActivity;
+  busy: boolean;
   /** Set when a schedule writes into this thread — deleting it ends that too. */
   schedule?: Schedule;
   onOpen: () => void;
@@ -162,7 +127,10 @@ function ConversationRow({
           <button
             type="button"
             onClick={onOpen}
-            className="min-w-0 flex-1 cursor-pointer rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-neutral-950"
+            aria-current={active ? "true" : undefined}
+            disabled={busy && !active}
+            title={busy && !active ? t("sidepanel.busySending") : title}
+            className="min-w-0 flex-1 cursor-pointer rounded text-left disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-neutral-950"
           >
             <div
               className={`truncate text-sm ${
@@ -203,7 +171,11 @@ function ConversationRow({
                 {conversation.taskCount
                   ? `${t("history.tasks", { count: conversation.taskCount })} · `
                   : ""}
-                {relativeTime(conversation.updatedAt, i18n.language)}
+                {activity ? (
+                  <ActivityLabel activity={activity} />
+                ) : (
+                  relativeTime(conversation.updatedAt, i18n.language)
+                )}
               </span>
               {/* The thread's lifetime spend — the one number a history row has
                   that the transcript doesn't. Gold because it measures, and it
@@ -229,32 +201,34 @@ function ConversationRow({
           >
             <PencilIcon />
           </Button>
-          <ConfirmDialog
-            trigger={
-              <Button
-                variant="ghost-danger"
-                size="sm"
-                className="shrink-0 px-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                title={t("history.delete")}
-                aria-label={t("history.deleteAria", { title })}
-              >
-                <TrashIcon />
-              </Button>
-            }
-            title={t("history.deleteTitle")}
-            // A scheduled thread is not just a transcript — it is the memory its
-            // next fire reads back, so deleting it stops the schedule. Say which
-            // one, in its own words, before the click that ends it.
-            description={
-              schedule
-                ? t("history.deleteScheduledBody", {
-                    recurrence: describeRecurrence(schedule.recurrence),
-                  })
-                : t("history.deleteBody")
-            }
-            confirmLabel={t("history.delete")}
-            onConfirm={onDelete}
-          />
+          {!activity && !(active && busy) && (
+            <ConfirmDialog
+              trigger={
+                <Button
+                  variant="ghost-danger"
+                  size="sm"
+                  className="shrink-0 px-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  title={t("history.delete")}
+                  aria-label={t("history.deleteAria", { title })}
+                >
+                  <TrashIcon />
+                </Button>
+              }
+              title={t("history.deleteTitle")}
+              // A scheduled thread is not just a transcript — it is the memory its
+              // next fire reads back, so deleting it stops the schedule. Say which
+              // one, in its own words, before the click that ends it.
+              description={
+                schedule
+                  ? t("history.deleteScheduledBody", {
+                      recurrence: describeRecurrence(schedule.recurrence),
+                    })
+                  : t("history.deleteBody")
+              }
+              confirmLabel={t("history.delete")}
+              onConfirm={onDelete}
+            />
+          )}
         </>
       )}
     </div>
@@ -262,11 +236,22 @@ function ConversationRow({
 }
 
 /** Stored transcripts, newest first — opens one in the panel, or starts a fresh one. */
-export function ConversationList({ onClose }: { onClose: () => void }) {
+export function ConversationList({
+  onOpen,
+  onClose,
+}: {
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const conversations = useConversationStore((s) => s.conversations);
   const activeId = useConversationStore((s) => s.activeId);
-  const openConversation = useConversationStore((s) => s.openConversation);
+  const board = useConversationStore((s) => s.board);
+  const busy = useConversationStore(navigationBusy);
+  const activity = conversationActivity(board);
+  const ranks = new Map([...activity.keys()].map((id, index) => [id, index]));
+  const rank = (id: string) => ranks.get(id) ?? ranks.size;
+  const ordered = conversations.toSorted((a, b) => rank(a.id) - rank(b.id));
   const newConversation = useConversationStore((s) => s.newConversation);
   const removeConversation = useConversationStore((s) => s.removeConversation);
   // Keyed by thread, because that is how the rows ask the question. A schedule
@@ -280,12 +265,9 @@ export function ConversationList({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-neutral-100 px-2 py-1.5 dark:border-neutral-800">
-        <Button variant="ghost" size="sm" className="flex items-center gap-1.5" onClick={onClose}>
-          <BackIcon />
-          {t("history.title")}
-        </Button>
-      </div>
+      <h1 className="px-4 pt-3 pb-1 text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+        {t("history.title")}
+      </h1>
 
       {conversations.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
@@ -305,16 +287,15 @@ export function ConversationList({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
-          {conversations.map((c) => (
+          {ordered.map((c) => (
             <ConversationRow
               key={c.id}
               conversation={c}
               active={c.id === activeId}
+              activity={activity.get(c.id)}
+              busy={busy}
               schedule={scheduleFor.get(c.id)}
-              onOpen={() => {
-                openConversation(c.id);
-                onClose();
-              }}
+              onOpen={() => onOpen(c.id)}
               onDelete={() => removeConversation(c.id)}
             />
           ))}

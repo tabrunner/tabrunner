@@ -617,13 +617,16 @@
     "empty": "O provedor não informou o uso desta vez. Tente Atualizar."
   },
   "sidepanel": {
-    "busyRunning": "Pare a tarefa antes de trocar de conversa",
+    "busySending": "Espere o envio terminar para trocar de conversa",
     "close": "Fechar o painel (uma tarefa em andamento continua)"
   },
   "history": {
-    "title": "Histórico",
+    "title": "Conversas",
+    "back": "Voltar à conversa",
+    "loading": "Carregando conversa…",
+    "loadFailed": "Não deu para abrir esta conversa. Feche e reabra o painel para tentar de novo.",
     "newChat": "Nova conversa",
-    "untitled": "Tarefa sem título",
+    "untitled": "Conversa sem título",
     "drivenBy": "Conduzida por {{agent}} via MCP",
     "ranOnSchedule": "Executado por agendamento, não iniciado por você",
     "unknownAgent": "Um cliente MCP",
@@ -637,8 +640,8 @@
     "deleteTitle": "Excluir esta conversa?",
     "deleteBody": "A transcrição é apagada deste dispositivo e não pode ser recuperada. O que o TabRunner aprendeu com ela fica na memória dele. Você pode limpar isso nas Configurações.",
     "deleteScheduledBody": "Esta é a conversa de uma tarefa agendada ({{recurrence}}), e a transcrição dela é o que cada execução lê de volta. Excluí-la também cancela o agendamento. Para parar só por um tempo, pause nas Configurações.",
-    "emptyTitle": "Nada aqui ainda",
-    "emptyBody": "Cada tarefa que você envia fica guardada aqui. Abra uma para reler o que aconteceu ou exclua as que não precisa mais.",
+    "emptyTitle": "Nenhuma conversa ainda",
+    "emptyBody": "Suas conversas aparecem aqui depois que você manda a primeira mensagem.",
     "emptyAction": "Começar uma tarefa",
     "storedNote": "Guardadas neste dispositivo · ficam as 50 mais recentes",
     "spentTip": "Gasto estimado nesta conversa, pelos preços de tabela do modelo"
@@ -1063,21 +1066,21 @@
   },
   "widget": {
     "hide": "Ocultar",
-    "openHint": "Acompanhe a execução (abre o painel ao lado da página que o TabRunner está usando)",
+    "openChat": "Abrir conversa: {{title}}",
+    "openFailed": "Abra pela barra do Chrome",
     "hideHint": "Recolher para um ponto. Clique no ponto para expandir de novo.",
     "expandHint": "Mostrar o widget de status do TabRunner",
     "settledDone": "Tarefa concluída",
     "settledFailed": "A tarefa falhou",
     "settledHint": "Abrir o TabRunner para ver o resultado",
     "dismiss": "Dispensar",
-    "moreTasks_one": "+{{count}} outra tarefa",
-    "moreTasks_other": "+{{count}} outras tarefas"
+    "chats": "Conversas ({{count}})"
   },
   "board": {
-    "title": "Tarefas",
-    "jump": "Mostrar a aba",
-    "stop": "Parar",
-    "cancel": "Cancelar"
+    "title": "Outras conversas",
+    "needsYou": "Precisa de você",
+    "working": "Em andamento",
+    "queued": "Na fila · {{position}}"
   },
   "tips": {
     "label": "Dica",
@@ -1090,8 +1093,8 @@
     "planApproval": "Desmarque uma etapa para o TabRunner pedir sua confirmação na hora.",
     "planChanges": "Use o menu de cada etapa para pedir várias mudanças em uma só mensagem.",
     "planExpand": "Pressione E para abrir ou recolher os planos.",
-    "widget": "Clique em qualquer marca do TabRunner na página para trazer o painel de volta.",
-    "board": "A tarefa de outra conversa aparece em Tarefas, no topo. Abra a aba ou pare a tarefa ali.",
+    "widget": "Use Conversas na faixa flutuante para trocar de chat sem sair da página.",
+    "board": "Clique no nome em Outras conversas para trocar de conversa. A tarefa continua.",
     "memory": "Revise ou apague o que o TabRunner aprendeu em Configurações → Memória.",
     "usage": "Com uma assinatura, confira o uso de 5 horas e semanal no fim do seletor de modelos.",
     "slashCommands": "Digite / e uma palavra que lembrar. /cancel é /stop; /repeat é /loop.",

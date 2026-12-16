@@ -6,7 +6,7 @@ import {
   RunStatus,
   RunBoard,
   ConversationList,
-  HistoryToggle,
+  ConversationToggle,
   NewChatButton,
   TitleInput,
   HelpDialog,
@@ -54,6 +54,7 @@ export default function App() {
   const connect = useConversationStore((s) => s.connect);
   const disconnect = useConversationStore((s) => s.disconnect);
   const stop = useConversationStore((s) => s.stop);
+  const openConversation = useConversationStore((s) => s.openConversation);
   // Where Esc-stop applies: this panel's run in flight (not merely queued —
   // Esc must never halt another conversation's run), or the board's run living
   // on this conversation after a reopen (status is idle then, but the Stop is
@@ -76,11 +77,18 @@ export default function App() {
   const renameChat = useConversationStore((s) => s.renameConversation);
   // A fresh chat has no stored row to name yet — the title only becomes
   // editable once the first message has minted one.
-  const [renaming, setRenaming] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const providers = useProvidersStore((s) => s.providers);
   const loaded = useProvidersStore((s) => s.loaded);
   const load = useProvidersStore((s) => s.load);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyOpen = useConversationStore((s) => s.chatListOpen);
+  const setHistoryOpen = useConversationStore((s) => s.setChatListOpen);
+  const transcriptLoading = useConversationStore((s) => s.transcriptLoading);
+  const onOpenChat = (id: string) => {
+    openConversation(id);
+    setRenamingId(null);
+    setHistoryOpen(false);
+  };
 
   useEffect(() => {
     connect();
@@ -93,14 +101,17 @@ export default function App() {
   // with a dialog/menu open, Esc never halts work by surprise.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (
         document.querySelector(
           '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]',
         )
       )
         return;
-      if (compacting) {
+      if (historyOpen) {
+        e.preventDefault();
+        setHistoryOpen(false);
+      } else if (compacting) {
         e.preventDefault();
         cancelCompact();
       } else if (stopReady) {
@@ -110,7 +121,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stopReady, stop, compacting, cancelCompact]);
+  }, [stopReady, stop, compacting, cancelCompact, historyOpen, setHistoryOpen]);
 
   useEffect(() => {
     void load(); // idempotent — the store dedupes concurrent mounts
@@ -159,49 +170,43 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col bg-white dark:bg-neutral-950">
       <header className="border-b border-neutral-200 px-3 pt-2 dark:border-neutral-800">
-        {/* One row: the open chat's title, then the rare utilities quiet, then
-            the hot action labeled, with Close at the row's end — where the
-            platform's own X sits. A duplicate on Chrome, the only way out on
-            Brave (which draws no header at all): that trade is spelled out on
-            the button. No brand mark: the browser's own side-panel header
-            already sits directly above with our icon and name, and a second
-            wordmark is duplicate chrome. Provider/model/effort are NOT here —
-            the engine picker lives in the composer footer, where the task is
-            typed (the harness convention), not in a header row read a hundred
-            times per change. */}
         <div className="flex items-center gap-1 pb-1">
-          {renaming && activeId && !historyOpen ? (
+          {!needsProvider && (
+            <ConversationToggle open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
+          )}
+          {historyOpen ? (
+            <div className="flex-1" />
+          ) : renamingId !== null && renamingId === activeId ? (
             <TitleInput
               value={chatTitle}
               placeholder={t("history.renamePlaceholder")}
               aria-label={t("history.rename")}
               onCommit={(title) => {
-                renameChat(activeId, title);
-                setRenaming(false);
+                renameChat(renamingId, title);
+                setRenamingId(null);
               }}
-              onCancel={() => setRenaming(false)}
-              className="mx-1 flex-1 text-sm font-medium text-neutral-700 dark:text-neutral-200"
+              onCancel={() => setRenamingId(null)}
+              className="mx-1 min-w-0 flex-1 text-sm font-medium text-neutral-700 dark:text-neutral-200"
             />
-          ) : (
-            <button
-              type="button"
-              onClick={() => activeId && setRenaming(true)}
-              disabled={!activeId}
-              title={activeId ? t("history.rename") : undefined}
-              className={`min-w-0 flex-1 truncate rounded px-2 text-left text-sm font-medium text-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-neutral-200 ${
-                activeId ? "hover:bg-neutral-100 dark:hover:bg-neutral-800" : "cursor-default"
-              }`}
+          ) : activeId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setRenamingId(activeId)}
+              title={t("history.renameAria", { title: chatTitle || t("history.untitled") })}
+              className="min-w-0 flex-1 truncate px-1.5 text-left font-medium"
             >
-              {historyOpen ? "" : chatTitle || t("history.newChat")}
-            </button>
+              {chatTitle || t("history.untitled")}
+            </Button>
+          ) : (
+            <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-neutral-700 dark:text-neutral-300">
+              {t("history.newChat")}
+            </span>
           )}
           {!needsProvider && (
-            <HistoryToggle open={historyOpen} onToggle={() => setHistoryOpen((v) => !v)} />
+            <NewChatButton open={historyOpen} onClose={() => setHistoryOpen(false)} />
           )}
           <SettingsMenu />
-          {!needsProvider && (
-            <NewChatButton open={historyOpen} onToggle={() => setHistoryOpen((v) => !v)} />
-          )}
           <ClosePanelButton />
         </div>
       </header>
@@ -214,20 +219,25 @@ export default function App() {
       ) : needsProvider ? (
         <Onboarding />
       ) : (
-        // Keyed on the branch so the body swap gets the same beat the options
-        // rail got — this is the higher-traffic of the two by a wide margin, and
-        // it was the one still hard-cutting. Onboarding stays outside the key:
-        // it owns a staggered `rise-in` ladder and would be animated twice.
-        <div key={historyOpen ? "history" : "chat"} className="arrive flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           {historyOpen ? (
-            <ConversationList onClose={() => setHistoryOpen(false)} />
+            <ConversationList onOpen={onOpenChat} onClose={() => setHistoryOpen(false)} />
           ) : (
             <>
-              <RunBoard />
-              <MessageList />
+              <RunBoard onOpen={onOpenChat} />
+              {transcriptLoading ? (
+                <div
+                  role="status"
+                  className="flex-1 px-4 py-3 text-sm text-neutral-600 dark:text-neutral-400"
+                >
+                  {t("history.loading")}
+                </div>
+              ) : (
+                <MessageList />
+              )}
               <QueueCards />
               <RunStatus />
-              <ChatInput />
+              {!transcriptLoading && <ChatInput />}
             </>
           )}
         </div>

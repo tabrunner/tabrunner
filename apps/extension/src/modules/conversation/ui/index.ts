@@ -1,5 +1,5 @@
 export { MessageList } from "./MessageList";
-export { ConversationList, HistoryToggle, NewChatButton } from "./ConversationList";
+export { ConversationList, ConversationToggle, NewChatButton } from "./ConversationList";
 export { ChatInput } from "./ChatInput";
 export { QueueCards } from "./QueueCards";
 export { RunStatus } from "./RunStatus";

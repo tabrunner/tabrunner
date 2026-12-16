@@ -617,13 +617,16 @@
     "empty": "The provider did not report usage this time. Try Refresh."
   },
   "sidepanel": {
-    "busyRunning": "Stop the task before switching chats",
+    "busySending": "Wait for your message to send before switching chats",
     "close": "Close the panel (a running task keeps going)"
   },
   "history": {
-    "title": "History",
+    "title": "Chats",
+    "back": "Back to chat",
+    "loading": "Loading chat…",
+    "loadFailed": "Could not load this chat. Close and reopen the panel to try again.",
     "newChat": "New chat",
-    "untitled": "Untitled task",
+    "untitled": "Untitled chat",
     "drivenBy": "Driven by {{agent}} over MCP",
     "ranOnSchedule": "Ran on a schedule, not started by you",
     "unknownAgent": "An MCP client",
@@ -637,8 +640,8 @@
     "deleteTitle": "Delete this chat?",
     "deleteBody": "The transcript is deleted from this device and cannot be recovered. Anything TabRunner learned from it stays in its memory. You can clear that in Settings.",
     "deleteScheduledBody": "This is a scheduled task's own chat ({{recurrence}}), and its transcript is what each run reads back. Deleting it cancels the schedule too. To stop it for a while instead, pause it in Settings.",
-    "emptyTitle": "Nothing here yet",
-    "emptyBody": "Every task you send is kept here. Open one to reread what happened, or delete the ones you no longer need.",
+    "emptyTitle": "No chats yet",
+    "emptyBody": "Your chats appear here after you send the first message.",
     "emptyAction": "Start a task",
     "storedNote": "Stored on this device · the 50 most recent are kept",
     "spentTip": "Estimated spend on this conversation, at the model's list prices"
@@ -1063,21 +1066,21 @@
   },
   "widget": {
     "hide": "Hide",
-    "openHint": "Watch the run (opens the panel beside the page TabRunner is using)",
+    "openChat": "Open chat: {{title}}",
+    "openFailed": "Open from the toolbar",
     "hideHint": "Collapse to a small dot. Click the dot to show the widget again.",
     "expandHint": "Show the TabRunner status widget",
     "settledDone": "Task finished",
     "settledFailed": "Task failed",
     "settledHint": "Open TabRunner to see the result",
     "dismiss": "Dismiss",
-    "moreTasks_one": "+{{count}} other task",
-    "moreTasks_other": "+{{count}} other tasks"
+    "chats": "Chats ({{count}})"
   },
   "board": {
-    "title": "Tasks",
-    "jump": "Show the tab",
-    "stop": "Stop",
-    "cancel": "Cancel"
+    "title": "Other chats",
+    "needsYou": "Needs you",
+    "working": "Working",
+    "queued": "In line · {{position}}"
   },
   "tips": {
     "label": "Tip",
@@ -1090,8 +1093,8 @@
     "planApproval": "Uncheck a step to have TabRunner ask you just before it runs.",
     "planChanges": "Use the step menus to request several changes in one message.",
     "planExpand": "Press E to expand or collapse plans.",
-    "widget": "Click any TabRunner mark on a page to bring the panel back.",
-    "board": "Another chat's task appears under Tasks at the top. Open its tab or stop it there.",
+    "widget": "Use Chats in the floating widget to switch without leaving the page.",
+    "board": "To switch chats, click its name under Other chats. The task keeps running.",
     "memory": "Review or delete facts TabRunner learned in Settings → Memory.",
     "usage": "With a subscription, see 5-hour and weekly use at the bottom of the model picker.",
     "slashCommands": "Type / and a word you remember. /cancel is /stop; /repeat is /loop.",

@@ -364,7 +364,9 @@ export type Event =
  * A stamp rather than an envelope, so an unstamped event still reads as a plain
  * `Event` at every handler.
  */
-export type PanelMessage = Event & { conversationId?: string };
+export type PanelMessage = (Event | { type: "chat_list"; open: boolean }) & {
+  conversationId?: string;
+};
 
 // ── Port name ────────────────────────────────────────────────────────
 
