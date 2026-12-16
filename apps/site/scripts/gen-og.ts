@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Resvg } from "@resvg/resvg-js";
+import { renderSvg } from "@ideare/kit/resvg";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // OFL-licensed TTFs vendored in assets/fonts/ (resvg's fontdb needs TTF, not woff2).
@@ -71,12 +71,8 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" v
   <rect x="0" y="622" width="1200" height="8" fill="#34d399" />
 </svg>`;
 
-const resvg = new Resvg(svg, {
-  fitTo: { mode: "width", value: 1200 },
-  font: {
-    fontFiles: [font("Unbounded.ttf"), font("Figtree.ttf"), font("JetBrainsMono.ttf")],
-    loadSystemFonts: false,
-  },
-});
-writeFileSync(join(root, "public", "og.png"), resvg.render().asPng());
+const png = renderSvg(svg, 1200, {
+  fontFiles: [font("Unbounded.ttf"), font("Figtree.ttf"), font("JetBrainsMono.ttf")],
+}).asPng();
+writeFileSync(join(root, "public", "og.png"), png);
 console.log("wrote public/og.png");
