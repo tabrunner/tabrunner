@@ -17,6 +17,8 @@ const metadataSchema = z.object({
   pid: z.number().int().positive(),
 });
 export type BrokerMetadata = z.infer<typeof metadataSchema>;
+const brokerStateSchema = metadataSchema.extend({ extensionConnected: z.boolean().optional() });
+type BrokerState = z.infer<typeof brokerStateSchema>;
 const metadataPath = (port: number) => join(config.runtimeDir, `${port}.json`);
 
 export async function prepareRuntimeDir(): Promise<void> {
@@ -104,7 +106,7 @@ export async function removeMetadata(port: number, token: string): Promise<void>
 }
 
 /** Confirm the owner through the existing authenticated HTTP endpoint, not just its file. */
-async function liveBroker(port: number): Promise<BrokerMetadata | null> {
+async function liveBroker(port: number): Promise<BrokerState | null> {
   const metadata = await readMetadata(port);
   if (!metadata) return null;
   try {
@@ -114,7 +116,7 @@ async function liveBroker(port: number): Promise<BrokerMetadata | null> {
       signal: AbortSignal.timeout(500),
     });
     if (!response.ok) return null;
-    const parsed = metadataSchema.safeParse(await response.json());
+    const parsed = brokerStateSchema.safeParse(await response.json());
     if (
       parsed.success &&
       parsed.data.token === metadata.token &&
@@ -130,7 +132,7 @@ async function liveBroker(port: number): Promise<BrokerMetadata | null> {
   return null;
 }
 
-function compatible(broker: BrokerMetadata | null): broker is BrokerMetadata {
+function compatible(broker: BrokerState | null): broker is BrokerState {
   // The old broker confirms hello with a ping, which Chrome only accepts on the preferred port.
   return (
     broker?.protocolVersion === config.protocolVersion &&
@@ -184,11 +186,20 @@ export async function electBroker(start: (port: number) => Promise<boolean>): Pr
   }
 }
 
-export async function discoverBroker(): Promise<BrokerMetadata> {
+export async function discoverBroker(current?: {
+  metadata: BrokerMetadata;
+  waitingForExtension: boolean;
+}): Promise<BrokerState> {
+  const select = (slots: Awaited<ReturnType<typeof readSlots>>) => {
+    const brokers = slots.map((slot) => slot.broker ?? null).filter(compatible);
+    const incumbent = brokers.find((broker) => broker.token === current?.metadata.token);
+    if (incumbent && (incumbent.extensionConnected || !current?.waitingForExtension))
+      return incumbent;
+    return brokers.find((broker) => broker.extensionConnected) ?? incumbent ?? brokers[0];
+  };
   await prepareRuntimeDir();
   let slots = await readSlots();
-  // Reuse a listener on an alternate port even if an earlier port just freed up.
-  const existing = slots.map((slot) => slot.broker ?? null).find(compatible);
+  const existing = select(slots);
   if (existing) return existing;
 
   const entry = process.argv[1];
@@ -216,7 +227,7 @@ export async function discoverBroker(): Promise<BrokerMetadata> {
   while (Date.now() < deadline) {
     if (launchError) throw launchError;
     slots = await readSlots();
-    const broker = slots.map((slot) => slot.broker ?? null).find(compatible);
+    const broker = select(slots);
     if (broker) return broker;
     if (exited) throw unavailable(slots);
     await Bun.sleep(50);

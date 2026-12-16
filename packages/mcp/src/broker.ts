@@ -78,7 +78,7 @@ async function startBroker(port: number): Promise<boolean> {
       return respond(res, 401, "The bridge token is missing or wrong. Reconnect your MCP client.");
     if (req.url === "/health" && req.method === "GET") {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(JSON.stringify(metadata));
+      res.end(JSON.stringify({ ...metadata, extensionConnected: link.connected }));
       return;
     }
     if (req.url !== "/mcp") return respond(res, 404, "Not found");

@@ -9,13 +9,14 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { config } from "./config";
 import { discoverBroker, type BrokerMetadata } from "./runtime";
-import { BridgeLink } from "./link";
+import { BridgeLink, NOT_CONNECTED } from "./link";
 import { createBridgeServer } from "./server";
 
 interface Upstream {
   client: Client;
   transport: StreamableHTTPClientTransport;
   metadata: BrokerMetadata;
+  waitingForExtension: boolean;
 }
 
 const SESSION_RESET =
@@ -56,12 +57,13 @@ export async function runProxy(): Promise<void> {
     sessionExpired ||= error instanceof StreamableHTTPError && error.code === 404;
   }
 
-  function client(): Promise<Upstream> {
+  function client(checkExtension = false): Promise<Upstream> {
     if (closing) return Promise.reject(new Error("This MCP client is closing."));
     if (connecting) return connecting;
-    if (upstream && !needsDiscovery) return Promise.resolve(upstream);
+    if (upstream && !needsDiscovery && !(checkExtension && upstream.waitingForExtension))
+      return Promise.resolve(upstream);
     connecting = (async () => {
-      const metadata = await discoverBroker();
+      const metadata = await discoverBroker(upstream ?? undefined);
       if (closing) throw new Error("This MCP client is closing.");
       if (
         upstream &&
@@ -69,13 +71,14 @@ export async function runProxy(): Promise<void> {
         metadata.url === upstream.metadata.url &&
         metadata.token === upstream.metadata.token
       ) {
+        upstream.waitingForExtension &&= metadata.extensionConnected === false;
         needsDiscovery = false;
         return upstream;
       }
       if (upstream) {
         const previous = upstream;
         upstream = null;
-        sessionReset = true;
+        sessionReset ||= !previous.waitingForExtension;
         await previous.client.close();
       }
       if (closing) throw new Error("This MCP client is closing.");
@@ -100,7 +103,12 @@ export async function runProxy(): Promise<void> {
       } finally {
         if (connectingTransport === transport) connectingTransport = null;
       }
-      upstream = { client: connected, transport, metadata };
+      upstream = {
+        client: connected,
+        transport,
+        metadata,
+        waitingForExtension: metadata.extensionConnected === false,
+      };
       needsDiscovery = false;
       sessionExpired = false;
       return upstream;
@@ -145,9 +153,12 @@ export async function runProxy(): Promise<void> {
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const reportsStatus = ["health", "get_status"].includes(request.params.name);
     let current: Upstream;
     try {
-      current = await client();
+      current = await client(true);
+      // Only sessions that have never forwarded browser work can change bridges.
+      if (current.waitingForExtension && !reportsStatus) throw new Error(NOT_CONNECTED);
     } catch (error) {
       if (request.params.name === "health") {
         return (await offlineClient(error)).callTool(request.params);
@@ -162,7 +173,7 @@ export async function runProxy(): Promise<void> {
         signal: extra.signal,
         timeout: 90_000,
       });
-      if (sessionReset && ["health", "get_status"].includes(request.params.name)) {
+      if (sessionReset && reportsStatus) {
         return {
           ...result,
           content: [
