@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLanguage } from "../i18n";
 import { localePath } from "../config/locale";
+import { loadHelp } from "../lib/help";
 import { LINKS } from "../lib/links";
 import { CometMark } from "./CometMark";
 import { GithubMark } from "./GithubMark";
@@ -13,8 +15,11 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
  * Glow-Means-Live rule: it's the primary action). It names the store rather
  * than the visitor's browser — the hero, which detects, does that naming.
  * GitHub sits with the actions, not the section anchors: it's an external
- * destination, and the icon keeps it visible on mobile, where the center
+ * destination, and the icon keeps it visible on tablets, where the center
  * links collapse.
+ *
+ * Help sits there too, so a phone keeps it. Its pages are in Portuguese only: the other languages
+ * have no link and load no script.
  *
  * It sits on the home page and on the pages that share its chrome (Docs). `route` is the address
  * without its language segment, passed in because the build renders every page where there is no
@@ -27,6 +32,11 @@ export function Nav({ route }: { route: string }) {
   const onHome = route === "/";
   const home = localePath(language, "/");
   const section = (id: string) => (onHome ? `#${id}` : `${home}#${id}`);
+  const hasHelp = language === "pt-BR";
+
+  useEffect(() => {
+    if (hasHelp) loadHelp();
+  }, [hasHelp]);
 
   return (
     <header className="sticky top-0 z-20 border-b border-field-600/50 bg-field-900/80 backdrop-blur-md">
@@ -47,28 +57,28 @@ export function Nav({ route }: { route: string }) {
           </span>
         </a>
 
-        {/* omnibox */}
-        <div className="mx-auto hidden items-center gap-2 rounded-full border border-field-600/70 bg-field-800/80 px-4 py-1.5 md:flex">
+        {/* omnibox: cut with an ellipsis when the bar is full, like a browser's own */}
+        <div className="mx-auto hidden min-w-0 items-center gap-2 rounded-full border border-field-600/70 bg-field-800/80 px-4 py-1.5 lg:flex">
           <svg
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.5"
             strokeLinecap="round"
-            className="size-3.5 text-star-500"
+            className="size-3.5 shrink-0 text-star-500"
             aria-hidden="true"
           >
             <rect x="5" y="10" width="14" height="10" rx="2" />
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
-          <span className="font-mono text-xs text-star-500">
+          <span className="truncate font-mono text-xs text-star-500">
             tabrunner.app{onHome ? "" : localePath(language, route)}
           </span>
         </div>
 
         <nav
           aria-label={t("nav.sectionsLabel")}
-          className="hidden items-center gap-6 text-sm text-star-300 md:flex"
+          className="hidden shrink-0 items-center gap-6 text-sm text-star-300 lg:flex"
         >
           <a href={section("features")} className="transition-colors hover:text-star-100">
             {t("nav.features")}
@@ -89,11 +99,20 @@ export function Nav({ route }: { route: string }) {
         </nav>
 
         {/*
-         * ml-auto pins the actions right on mobile, where the omnibox and links
-         * are hidden and nothing else absorbs the free space. From md up the
+         * ml-auto pins the actions right below lg, where the omnibox and links
+         * are hidden and nothing else absorbs the free space. From lg up the
          * omnibox's mx-auto takes over, so this margin stands down.
          */}
-        <div className="ml-auto flex shrink-0 items-center gap-3 md:ml-0">
+        <div className="ml-auto flex shrink-0 items-center gap-3 lg:ml-0">
+          {hasHelp && (
+            <a
+              href={LINKS.help}
+              data-featury-open="search"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-star-300 transition-colors hover:text-star-100 active:text-star-100"
+            >
+              {t("nav.help")}
+            </a>
+          )}
           {/*
            * Chrome-bar toolbar icon: borderless, color-only on hover — the
            * bordered pill is reserved for the Download CTA. Below sm the bar
@@ -123,9 +142,10 @@ export function Nav({ route }: { route: string }) {
             href={LINKS.store}
             target="_blank"
             rel="noreferrer"
-            className="rounded-full bg-flare-500 px-4 py-2 text-sm font-semibold text-field-950 shadow-[0_0_24px_-4px] shadow-flare-500/50 transition-all hover:bg-flare-400 hover:shadow-flare-400/60"
+            className="inline-flex items-center rounded-full bg-flare-500 px-4 py-2 text-sm font-semibold text-field-950 max-sm:min-h-11 shadow-[0_0_24px_-4px] shadow-flare-500/50 transition-all hover:bg-flare-400 hover:shadow-flare-400/60"
           >
-            {t("nav.download")}
+            <span className="sm:hidden">{t("nav.downloadShort")}</span>
+            <span className="max-sm:hidden">{t("nav.download")}</span>
           </a>
         </div>
       </div>

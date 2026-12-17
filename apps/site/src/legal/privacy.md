@@ -1,6 +1,6 @@
 # TabRunner Privacy Policy
 
-_Last updated: 2026-11-02 · Applies to TabRunner for Chromium browsers (Chrome, Brave, Edge, Arc,
+_Last updated: 2026-12-17 · Applies to TabRunner for Chromium browsers (Chrome, Brave, Edge, Arc,
 Opera, Vivaldi)._
 
 TabRunner also publishes this document in Portuguese and Spanish. If a translation and this
@@ -114,6 +114,11 @@ confirm later and whether you declined an action.
 
 No other party (no relay, no proxy, no analytics, no developer-owned server) ever receives your
 data.
+
+**The tabrunner.app website is separate from the extension.** On its Portuguese pages, the help link
+("Ajuda") uses featury, the service that shows our help center. Those pages load featury's script
+when they open, and featury receives what you search for or comment on in the help. The extension
+does not use featury.
 
 ## 3. What stays private
 

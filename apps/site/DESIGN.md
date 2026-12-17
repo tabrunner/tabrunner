@@ -214,9 +214,15 @@ running things (or the one action we want taken) may glow.
 - The page's own browser chrome: comet-tab favicon + wordmark left, omnibox pill
   (`tabrunner.app`, mono, lock glyph) center, text links + EN/PT/ES segmented switcher + primary
   Download right. Sticky, backdrop-blurred field-ground.
-- Below `md` the omnibox and section links stand down and the actions cluster pins to the right
+- Below `lg` the omnibox and section links stand down and the actions cluster pins to the right
   edge — the bar keeps its two anchors, brand and action, at the two margins. The wordmark stays:
-  a 26px mark alone is not a brand.
+  a 26px mark alone is not a brand. From `lg` up the omnibox takes the space that is left and cuts
+  a long address with an ellipsis.
+- "Ajuda" opens the help center in a panel beside the link. It leads the actions, on a phone too,
+  and shows in Portuguese only, because the help pages are in Portuguese only. Other languages load
+  no script for it, and neither do the legal pages, which have no bar.
+- Below `sm` the store button says only "Install": in Portuguese, "Instalar no Chrome" and the
+  wordmark alone already ran past a 320px phone.
 - Below `sm` the EN/PT/ES switcher leaves the bar too, and the footer carries it (44px targets).
   Wordmark, switcher and the store button need 423px, so on a 390px phone the bar scrolled
   sideways. The language already follows the browser, so the switcher is an override, and an
