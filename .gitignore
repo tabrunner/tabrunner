@@ -30,6 +30,9 @@ web-ext.config.ts
 *.sln
 *.sw?
 
+# Local reference repositories
+/refs/
+
 # Local UI preview shots (scripts/shoot-ui.ts)
 preview
 
