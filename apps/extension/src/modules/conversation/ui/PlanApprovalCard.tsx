@@ -96,7 +96,7 @@ function Review({
         {remaining.some((r) => !r.deferred && r.consequential) && ` ${t("plan.verifyHint")}`}
       </p>
       <div className="max-h-[40dvh] overflow-y-auto overscroll-contain border-y border-neutral-200 dark:border-neutral-700">
-        <ol className="divide-y divide-neutral-100 px-0.5 text-[13px] leading-5 dark:divide-neutral-800 [&>li]:py-1.5">
+        <ol className="divide-y divide-neutral-200 px-0.5 dark:divide-neutral-700 [&>li]:py-0.5">
           {rows.map((row) => (
             <PlanStep
               key={row.index}

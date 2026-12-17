@@ -130,5 +130,5 @@ Two claims a neighboring product cannot copy:
 - UI localized en / pt-BR / es; every user-visible string goes through i18n (`i18n:check` gates
   parity).
 - Light / dark / OS theme; every color utility carries a `dark:` counterpart.
-- Motion signals (run shimmer, thinking dots, the sign-in success beat) all ship reduced-motion
-  fallbacks — motion is a state signal here, so the fallback must carry the same meaning.
+- Progress stays readable without motion. Words and icons mark the current action and confirmed
+  steps. The sign-in animation and other motion cues respect reduced motion.

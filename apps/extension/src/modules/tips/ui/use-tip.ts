@@ -38,9 +38,7 @@ export function useTip(): string | null {
   const { t } = useTranslation();
   const id = useSyncExternalStore(subscribe, () => current);
   if (id === null) return null;
-  // Object-map variant of the `run.idle` array pattern — the catalog owns the
-  // copy, indexed here by the registry's id, so a reordered catalog can't
-  // mislabel a tip.
+  // Index by id so a reordered catalog cannot mislabel a tip.
   const tips = t("tips", { returnObjects: true });
   return tips[id] ?? null;
 }

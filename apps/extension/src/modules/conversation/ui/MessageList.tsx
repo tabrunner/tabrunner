@@ -1,13 +1,20 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { boardQuestionHere, runsHere, useConversationStore, retryTargetFrom } from "./store";
+import {
+  boardQuestionHere,
+  boardRunHere,
+  runsHere,
+  useConversationStore,
+  retryTargetFrom,
+} from "./store";
 import { Markdown } from "./Markdown";
 import { livePlan, PlanProgress } from "./PlanSteps";
 import { PlanApprovalCard } from "./PlanApprovalCard";
 import { ElicitationCard } from "./ElicitationCard";
 import { groupBursts, type Burst } from "./bursts";
 import { useEngine, useNow } from "./hooks";
-import { toolVerbKey, toolHint, displacedHint } from "./tool-labels";
+import { actionLabel, toolHint } from "./tool-labels";
+import { stepHint } from "../step-hint";
 import { pendingAskId } from "./ask-gate";
 import type { Message } from "../types";
 import { splitErrorDetail } from "../error-detail";
@@ -156,95 +163,40 @@ function AlertIcon({ size, className }: { size?: number; className?: string }) {
   );
 }
 
-function StepIcon({ live, ok }: { live?: boolean; ok?: boolean }) {
-  // The live row's motion is its label's shimmer — the band's own idiom. A
-  // spinning ring here was a fourth motion language, and the one the
-  // reduced-motion fallback couldn't speak.
-  if (live) return <DotIcon filled className="shrink-0 text-amber-500 dark:text-amber-300" />;
-  if (ok === false) return <XIcon className="shrink-0 text-red-500 dark:text-red-400" />;
-  if (ok === true) return <CheckIcon className="shrink-0 text-neutral-500 dark:text-neutral-400" />;
-  return <DotIcon filled className="shrink-0 text-neutral-400 dark:text-neutral-500" />;
-}
-
-/**
- * One tool call: a single quiet line by default, expandable to what the tool
- * actually saw. The transcript stays scannable, but nothing the agent did to
- * your browser is hidden from you.
- */
+/** The same row changes tense when its result arrives. Keep the technical trace one click away. */
 const StepRow = memo(function StepRow({ msg }: { msg: Message }) {
   const { t } = useTranslation();
-  const key = toolVerbKey(msg.tool);
-  const label = key ? t(key) : msg.tool;
-  const hint = toolHint(msg.tool, msg.args);
-  // The row trades the attempt for the outcome on a success, so the id the
-  // call reached for moves to the drawer — "Switched to Gmail · #42" reads as
-  // "Switching tab · Gmail", with "#42" one click away.
-  const attempt = displacedHint(msg.tool, msg.args);
-  // A failure's summary IS the error — it must stay on the visible line.
-  const trailing = msg.ok === false ? msg.content : (hint ?? msg.content);
-  // The row fits one line, so the drawer carries whichever fact it displaced:
-  // for a failure that is the attempt itself ("switch to tab 42"), which is
-  // exactly what you open a red row to find out.
-  const displaced =
-    msg.ok === false ? (hint ?? attempt) : (attempt ?? (hint ? msg.content : undefined));
-  const expandable = !msg.live && Boolean(msg.detail || msg.images?.length);
-  // A tool-less step is a local note (slash-command results): no label, and the
-  // text wraps instead of truncating — a note's whole content is the point.
-  const isNote = !msg.tool;
-
+  const failed = msg.ok === false;
+  const label = actionLabel(msg);
+  let color = "font-medium text-neutral-800 dark:text-neutral-100";
+  if (failed) color = "text-red-700 dark:text-red-300";
+  else if (msg.live || !msg.tool) color = "text-neutral-600 dark:text-neutral-400";
   const line = (
     <>
-      <StepIcon live={msg.live} ok={msg.ok} />
-      {label && msg.tool !== "retry" && (
-        // The verb holds its line and the hint's truncate does the yielding —
-        // with both free to shrink, a long hint wrapped the label WHILE the
-        // hint ellipsized ("Executando / JavaScript  o conteúdo do iframe…"),
-        // the worst of both. Alone in the row (live, no hint) the label may
-        // still wrap rather than overflow.
-        <span
-          className={
-            msg.live
-              ? "shimmer-text font-medium"
-              : trailing
-                ? "shrink-0 whitespace-nowrap font-medium"
-                : "font-medium"
-          }
-        >
-          {label}
-        </span>
-      )}
-      {!msg.live && trailing && (
-        <span
-          className={
-            isNote
-              ? "min-w-0 whitespace-pre-wrap text-neutral-500 dark:text-neutral-400"
-              : "truncate text-neutral-500 dark:text-neutral-400"
-          }
-        >
-          {trailing}
-        </span>
-      )}
+      {failed && <XIcon className="mt-0.5 shrink-0 text-red-700 dark:text-red-300" />}
+      <span className={`min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] ${color}`}>
+        {label}
+      </span>
     </>
   );
-
-  if (!expandable) {
-    return (
-      <div
-        className={`flex gap-1.5 self-start px-1 text-xs text-neutral-500 dark:text-neutral-400 ${isNote ? "items-start" : "items-center"}`}
+  const row = "flex min-h-8 items-start gap-1.5 py-1.5 text-sm leading-5";
+  if (msg.live || !(msg.detail || msg.images?.length)) {
+    return <div className={row}>{line}</div>;
+  }
+  const trace =
+    msg.tool === "fill" || msg.tool === "type"
+      ? toolHint(msg.tool, msg.args)
+      : stepHint(msg.tool, msg.args);
+  return (
+    <details className="group/action min-w-0 text-xs text-neutral-600 dark:text-neutral-300">
+      <summary
+        className={`${row} cursor-pointer list-none rounded pointer-coarse:min-h-11 hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none active:bg-neutral-200 dark:hover:bg-neutral-800 dark:active:bg-neutral-700`}
       >
         {line}
-      </div>
-    );
-  }
-
-  return (
-    <details className="group max-w-full self-start px-1 text-xs text-neutral-500 dark:text-neutral-400">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none hover:text-neutral-700 dark:hover:text-neutral-300">
-        {line}
-        <ChevronRightIcon className="shrink-0 text-neutral-400 transition-transform group-open:rotate-90 dark:text-neutral-500" />
+        <ChevronRightIcon className="mt-0.5 shrink-0 group-open/action:rotate-90" />
       </summary>
-      <div className="mt-1 ml-4 flex flex-col gap-1.5">
-        {displaced && <div>{displaced}</div>}
+      <div className="flex flex-col gap-1.5 pb-2 [overflow-wrap:anywhere]">
+        {trace && !label.includes(trace) && <div>{trace}</div>}
         {msg.images?.map((src, i) => (
           <ZoomableImage
             key={i}
@@ -254,7 +206,7 @@ const StepRow = memo(function StepRow({ msg }: { msg: Message }) {
           />
         ))}
         {msg.detail && (
-          <pre className="max-h-48 overflow-auto rounded bg-neutral-100 p-1.5 font-mono text-[11px] break-all whitespace-pre-wrap text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+          <pre className="max-h-48 overflow-auto rounded bg-neutral-100 p-1.5 font-mono text-[11px] break-all whitespace-pre-wrap dark:bg-neutral-800">
             {msg.detail}
           </pre>
         )}
@@ -352,7 +304,6 @@ function ReasoningBlock({
         className="flex w-full items-center gap-1.5 rounded select-none hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:hover:text-neutral-300"
       >
         {live ? (
-          /* The same shimmer as the run bar: one visual language for "alive". */
           <span className="shimmer-text font-medium">{t("chat.thinkingFor", { duration })}</span>
         ) : (
           <>
@@ -379,7 +330,7 @@ function QuietThought({ msg, onToggle }: { msg: Message; onToggle: () => void })
       type="button"
       onClick={onToggle}
       title={t("chat.reasoningToggle")}
-      className="flex items-center gap-1.5 self-start rounded select-none hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:hover:text-neutral-300"
+      className="flex min-h-8 items-center gap-1.5 self-start rounded text-xs text-neutral-600 select-none hover:text-neutral-700 dark:text-neutral-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:hover:text-neutral-300"
     >
       <ChevronRightIcon className="shrink-0 text-neutral-400 dark:text-neutral-500" />
       <span className="font-medium">
@@ -389,109 +340,78 @@ function QuietThought({ msg, onToggle }: { msg: Message; onToggle: () => void })
   );
 }
 
-/** Tool → plural count key for the burst summary ("5 clicks"). Unknown tools fold into "other actions". */
-const BURST_COUNT_KEYS = {
-  navigate: "chat.burstCount.navigate",
-  snapshot: "chat.burstCount.snapshot",
-  click: "chat.burstCount.click",
-  type: "chat.burstCount.type",
-  press_key: "chat.burstCount.pressKey",
-  scroll_down: "chat.burstCount.scroll",
-  scroll_up: "chat.burstCount.scroll",
-  screenshot: "chat.burstCount.screenshot",
-  remember: "chat.burstCount.remember",
-} as const;
+const RECENT_ACTIONS = 5;
 
-type BurstCountKey =
-  | (typeof BURST_COUNT_KEYS)[keyof typeof BURST_COUNT_KEYS]
-  | "chat.burstCount.action";
-
-function burstCountKey(tool: string | undefined): BurstCountKey {
-  return BURST_COUNT_KEYS[tool as keyof typeof BURST_COUNT_KEYS] ?? "chat.burstCount.action";
-}
-
-/**
- * A collapsed action run: one quiet line — "6m 40s · 5 clicks, 3 entries and
- * 2 page reads" — that expands back to the rows it replaces. Counts keep the
- * run's shape without truncation; the per-action hints live on the expanded
- * rows. Live bursts stay open (same rule as the plan card); settled ones mount
- * closed, except the transcript's tail — the newest burst mounts open, so the
- * recent steps stay on screen instead of shrinking the whole run to its final
- * bubble the moment it ends.
- *
- * The elapsed leads, and it is the line's only duration. Trailing, it landed
- * at a different x on every burst — a ragged gold rag down the transcript —
- * and it read as a rival to the "Thinking for 3s" the summary used to open
- * with, two numbers with no stated relationship. Leading, every burst's time
- * starts at the same x (chevron + icon are fixed width), truncation eats the
- * tail of the description instead of the number, and thinking is simply part
- * of the total — where it went is on the thought rows one click away.
- */
+/** Show actions, not a tool tally. Details interleave reads and thoughts in their original order. */
 const BurstCard = memo(function BurstCard({
   burst,
   onToggleReasoning,
-  defaultOpen,
 }: {
   burst: Burst;
   onToggleReasoning: () => void;
-  /** The transcript's newest burst — mounts open so the recent run reads as history. */
-  defaultOpen?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
-  const now = useNow(burst.live);
-  /**
-   * `open` is set, not bound: forced true while the burst is live (the run in
-   * flight stays expanded) and once on mount for the tail burst, but never
-   * forced back to false on settle. A controlled `open={live}` would snap the
-   * details shut the instant the run ends — the transcript shrinks by the
-   * burst's height and the scroller reads that shrink as a cue to re-follow
-   * the bottom, yanking a scrolled-up reader to the end. Left uncontrolled
-   * after, the DOM keeps whatever the reader had.
-   */
-  const detailsRef = useCallback(
-    (el: HTMLDetailsElement | null) => {
-      if (el && (burst.live || defaultOpen)) el.open = true;
-    },
-    [burst.live, defaultOpen],
-  );
-  const last = burst.items[burst.items.length - 1];
-  const elapsed =
-    (burst.endedAt ?? (burst.live ? now : (last?.timestamp ?? burst.startedAt))) - burst.startedAt;
-  const failed = burst.steps.some((s) => s.ok === false);
-
-  const counts = new Map<BurstCountKey, number>();
-  for (const s of burst.steps) {
-    const key = burstCountKey(s.tool);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+  const { t } = useTranslation();
+  const { scrollToMessage } = useMessageScroller();
+  const [all, setAll] = useState(false);
+  const [details, setDetails] = useState(false);
+  const { actions, items } = burst;
+  // The action in flight gets its own line, not one of the five finished slots.
+  const earlier = actions.length - RECENT_ACTIONS - (actions.at(-1)?.live ? 1 : 0);
+  const visible = !all && earlier > 0 ? actions.slice(earlier) : actions;
+  const rows = details ? items : visible;
+  function reveal() {
+    requestAnimationFrame(() => scrollToMessage(burst.id, { align: "start" }));
   }
-  const list = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(
-    [...counts].map(([key, count]) => t(key, { count })),
-  );
-
   return (
-    <details
-      ref={detailsRef}
-      className="group max-w-full self-start px-1 text-xs text-neutral-500 dark:text-neutral-400"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none hover:text-neutral-700 dark:hover:text-neutral-300">
-        <ChevronRightIcon className="shrink-0 text-neutral-400 transition-transform group-open:rotate-90 dark:text-neutral-500" />
-        <StepIcon live={burst.live} ok={failed ? false : true} />
-        {/* Neutral, not telemetry-gold — same rule as the live band's clock:
-            mid-stream numbers tick past unread, gold is for the measurement
-            at rest. */}
-        <span className="shrink-0">{formatDuration(elapsed)}</span>
-        <span className="truncate">{list}</span>
-      </summary>
-      <div className="mt-1 ml-4 flex flex-col gap-1.5">
-        {burst.items.map((m) =>
-          m.role === "step" ? (
-            <StepRow key={m.id} msg={m} />
-          ) : (
-            <QuietThought key={m.id} msg={m} onToggle={onToggleReasoning} />
-          ),
-        )}
-      </div>
-    </details>
+    <div className="min-w-0">
+      {(earlier > 0 || items.length > actions.length) && (
+        <div className="flex flex-wrap items-center justify-between text-neutral-600 dark:text-neutral-300">
+          {earlier > 0 && !details && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="inline-flex min-h-8 items-center gap-1 pointer-coarse:min-h-11"
+              aria-expanded={all}
+              onClick={() => {
+                setAll(!all);
+                if (!all) reveal();
+              }}
+            >
+              <ChevronDownIcon size={14} className={all ? "rotate-180" : ""} />
+              {all ? t("chat.hideActions") : t("chat.earlierActions", { count: earlier })}
+            </Button>
+          )}
+          {items.length > actions.length && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="inline-flex min-h-8 items-center gap-1 pointer-coarse:min-h-11"
+              aria-expanded={details}
+              onClick={() => {
+                setDetails(!details);
+                if (!details) reveal();
+              }}
+            >
+              <ChevronRightIcon size={14} className={details ? "rotate-90" : ""} />
+              {t("chat.details")}
+            </Button>
+          )}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <ol className="divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          {rows.map((m) => (
+            <li key={m.id}>
+              {m.role === "step" ? (
+                <StepRow msg={m} />
+              ) : (
+                <QuietThought msg={m} onToggle={onToggleReasoning} />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 });
 
@@ -862,7 +782,8 @@ export function MessageList() {
   const streamingText = useConversationStore((s) => s.streamingText);
 
   const hasApproval = useConversationStore((s) => s.planApproval !== null);
-  if (messages.length === 0 && !streamingText && !hasApproval) {
+  const live = useConversationStore(runsHere);
+  if (!live && messages.length === 0 && !streamingText && !hasApproval) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
         {/* The tagline, drawn: the comet parked at the head of a route it hasn't
@@ -916,7 +837,7 @@ export function MessageList() {
  * a hundred subtrees was not. Subscribing here instead means a token repaints
  * exactly the one row it changed.
  */
-function LiveReasoning({ show, onToggle }: { show: boolean; onToggle: () => void }) {
+function LiveReasoning({ onToggle }: { onToggle: () => void }) {
   const reasoningText = useConversationStore((s) => s.reasoningText);
   const reasoningStartedAt = useConversationStore((s) => s.reasoningStartedAt);
   if (!reasoningText) return null;
@@ -925,7 +846,7 @@ function LiveReasoning({ show, onToggle }: { show: boolean; onToggle: () => void
       <ReasoningBlock
         text={reasoningText}
         startedAt={reasoningStartedAt}
-        show={show}
+        show
         onToggle={onToggle}
       />
     </MessageScrollerItem>
@@ -942,37 +863,47 @@ function LiveText({ running }: { running: boolean }) {
   );
 }
 
-/** Shown only in the gaps — so it, too, must watch the streams that close them. */
-function WorkingDots() {
+/** Time this wait, not the whole run. Reopening the panel starts a fresh observation. */
+function NextAction() {
   const { t } = useTranslation();
-  const busy = useConversationStore((s) => s.streamingText !== "" || s.reasoningText !== "");
-  if (busy) return null;
+  const [since] = useState(Date.now);
+  const elapsed = useNow(true) - since;
   return (
-    // These mount and unmount in every gap between tool calls, shifting the
-    // column each time. The fade takes the flinch out of a move the reader
-    // can't predict — deliberately the smallest beat, since it is also the
-    // most frequently repeated one in the panel.
-    <MessageScrollerItem className="arrive">
-      <Bubble variant="muted" role="status" aria-label={t("chat.working")} className="py-2.5">
-        <span className="flex items-center gap-1">
-          {[0, 150, 300].map((d) => (
-            <span
-              key={d}
-              className="thinking-dot h-1.5 w-1.5 rounded-full bg-neutral-400 dark:bg-neutral-500"
-              style={{ animationDelay: `${d}ms` }}
-            />
-          ))}
-        </span>
-      </Bubble>
+    <MessageScrollerItem>
+      <div
+        role="status"
+        className="pb-1.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400"
+      >
+        {t("chat.choosing")}
+        {elapsed >= 3000 && (
+          <span aria-hidden="true" className="whitespace-nowrap tabular-nums">
+            {" "}
+            · {formatDuration(elapsed)}
+          </span>
+        )}
+      </div>
     </MessageScrollerItem>
   );
+}
+
+/** Subscribe to boolean transitions, not every streamed character. */
+function WaitingForAction({ showReasoningOn }: { showReasoningOn: boolean }) {
+  const busy = useConversationStore(
+    (s) =>
+      s.queuedRun !== null ||
+      s.streamingText !== "" ||
+      (showReasoningOn && !!s.reasoningText) ||
+      s.replanning ||
+      s.compactingSince !== null ||
+      boardRunHere(s)?.awaiting === true,
+  );
+  return busy ? null : <NextAction />;
 }
 
 /**
  * The fold, while it happens. A compaction is a model call over a long
  * transcript — seconds of nothing, and the panel owes the same "alive" signal
- * every other wait gets. It wears the live step row's clothes (amber dot,
- * shimmering label), because that is what it is: work in flight, at the tail.
+ * every other wait gets.
  *
  * Three things a live step row does not have, because this wait is different in
  * kind — one opaque call the user is blocked behind rather than one of fifty
@@ -1161,17 +1092,7 @@ function Transcript() {
   // resume intent: compact, then carry on with the task that hit the wall.
   const compact = useConversationStore((s) => s.compact);
   const compactResume = useCallback(() => compact({ resume: true }), [compact]);
-  const rendered = showReasoningOn
-    ? shown.map((m) => ({ kind: "message" as const, msg: m }))
-    : groupBursts(shown, live);
-  // The newest burst mounts open, so the recent run reads as history instead
-  // of one quiet line above its final bubble (which is usually the actual
-  // tail). Older bursts mount closed. Mount-only, like the live forcing —
-  // never re-closed, so no settle yank and the reader's toggles stick.
-  let lastBurst = -1;
-  rendered.forEach((item, i) => {
-    if (item.kind === "burst") lastBurst = i;
-  });
+  const rendered = groupBursts(shown, showReasoningOn);
 
   return (
     <MessageScroller>
@@ -1200,11 +1121,7 @@ function Transcript() {
                 messageId={item.id}
                 className={i === rendered.length - 1 ? "arrive" : ""}
               >
-                <BurstCard
-                  burst={item}
-                  onToggleReasoning={toggleReasoning}
-                  defaultOpen={i === lastBurst}
-                />
+                <BurstCard burst={item} onToggleReasoning={toggleReasoning} />
               </MessageScrollerItem>
             ) : (
               <MessageScrollerItem
@@ -1229,7 +1146,7 @@ function Transcript() {
             ),
           )}
           <CompactingRow />
-          <LiveReasoning show={showReasoningOn} onToggle={toggleReasoning} />
+          {showReasoningOn && <LiveReasoning onToggle={toggleReasoning} />}
           <LiveText running={live} />
           {planApproval && (
             <MessageScrollerItem className="settle mt-auto">
@@ -1241,11 +1158,13 @@ function Transcript() {
               <ElicitationCard ask={elicitation} onAnswer={answerElicitation} />
             </MessageScrollerItem>
           )}
-          {/* Dots cover the gaps only — a live tool row carries its own spinner,
-              and a parked approval is not a gap: the run is waiting on the user,
-              not working, so "working…" under the card would rush a decision
-              that has all the time it needs. The server's question parks too. */}
-          {live && !planApproval && !elicitation && !hasLiveStep && <WorkingDots />}
+          {live && !question && !planApproval && !elicitation && !hasLiveStep && (
+            // A reopened panel can receive a finished action without its step_start.
+            <WaitingForAction
+              key={`${activeId}:${messages.at(-1)?.id}`}
+              showReasoningOn={showReasoningOn}
+            />
+          )}
         </MessageScrollerContent>
       </MessageScrollerViewport>
       {offEnd && (

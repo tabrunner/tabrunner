@@ -4,8 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 // whenever there's text, ■ Stop only while steering with an empty input) and
 // the run-mode control, which is a two-state preference while idle and
 // becomes the walk-away action ("Run in background") while a run of this
-// panel's own is live. Plus the run band's plan peek, which unfolds the steps
-// it had to hide. Same createRoot+act seam as chat-input-slash.test.tsx.
+// panel's own is live. Also covers the live plan and its history.
+// Same createRoot+act seam as chat-input-slash.test.tsx.
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -323,7 +323,7 @@ describe("run mode: a preference while idle, the walk-away while running", () =>
   });
 });
 
-describe("the run band's plan peek", () => {
+describe("the live plan", () => {
   const PLAN = ["find the listing", "open it", "read the price", "check stock", "report back"];
   const started = Date.now();
   const plan = {
@@ -348,31 +348,60 @@ describe("the run band's plan peek", () => {
     });
   };
 
-  it("unfolds the steps it hid, and folds them back", async () => {
+  it("does not show a queued submission as working or choosing an action", async () => {
+    Element.prototype.scrollTo = function () {};
+    useConversationStore.setState({
+      status: "running",
+      runStartedAt: started,
+      messages: [{ id: "u", role: "user", content: "next thing", timestamp: started }],
+      queuedRun: { id: "q", position: 2, task: "next thing" },
+    });
+    const h = await render(
+      <>
+        <MessageList />
+        <RunStatus />
+      </>,
+    );
+    expect(h.container.textContent).not.toContain("Choosing the next step");
+    expect(h.container.textContent).not.toContain("Working");
+    await unmount(h);
+  });
+
+  it("opens the full plan and still reads progress from legacy transcripts", async () => {
     live();
     const h = await render(<RunStatus />);
+    expect(h.container.querySelector<HTMLDetailsElement>("[data-plan]")?.open).toBe(true);
+    expect(h.container.textContent).toContain("find the listing");
+    expect(h.container.textContent).toContain("5/5 done");
+    expect(h.container.querySelector('[aria-current="step"]')).toBeNull();
+    await toggle(h);
     expect(h.container.textContent).not.toContain("find the listing");
-    expect(h.container.textContent).toContain("5 done · 0 to go");
     await toggle(h);
     expect(h.container.textContent).toContain("find the listing");
-    await toggle(h);
-    expect(h.container.textContent).not.toContain("find the listing");
     await unmount(h);
   });
 
-  it("promises no expansion when the whole plan already fits", async () => {
+  it("follows a cursor jump without checking skipped steps or reopening the list", async () => {
     live();
-    useConversationStore.setState({
-      messages: [{ ...plan, steps: ["one", "two"], current: 0, completed: [], deferred: [1] }],
-    });
+    const update = (current: number) =>
+      useConversationStore.setState({
+        messages: [{ ...plan, current, completed: [], deferred: [4] }],
+      });
+    update(0);
     const h = await render(<RunStatus />);
-    expect(h.container.querySelector("[data-plan]")).toBeNull();
-    expect(h.container.textContent).toContain("one");
-    expect(h.container.textContent).toContain("two");
+    await toggle(h);
+    await act(async () => update(3));
+    expect(h.container.querySelector<HTMLDetailsElement>("[data-plan]")?.open).toBe(false);
+    expect(h.container.querySelector('[aria-current="step"]')?.textContent).toContain("Now");
+    expect(h.container.textContent).toContain("check stock");
+    expect(h.container.textContent).toContain("Next confirmation");
+    expect(h.container.textContent).toContain("report back");
+    expect(h.container.textContent).not.toContain("open it");
+    expect(h.container.textContent).toContain("0/5 done");
     await unmount(h);
   });
 
-  it("shows the active step and next pause only, then moves the plan into folded history", async () => {
+  it("shows one live plan, then moves it into folded history without a current step", async () => {
     Element.prototype.scrollTo = function () {};
     live();
     useConversationStore.setState({
@@ -388,24 +417,24 @@ describe("the run band's plan peek", () => {
     expect(h.container.querySelector('[aria-current="step"]')?.textContent).toContain(
       "read the price",
     );
-    expect(h.container.textContent).toContain("report back");
-    expect(h.container.textContent).toContain("Next confirmation");
-    expect(h.container.textContent).not.toContain("check stock");
-    expect(h.container.textContent).toContain("1 done · 3 to go");
-    await toggle(h);
-    expect(h.container.querySelectorAll(".line-through")).toHaveLength(1);
-    expect(h.container.textContent).toContain("Declined");
+    const steps = h.container.querySelectorAll("[data-plan] li");
+    expect(steps).toHaveLength(5);
+    expect(steps[0]?.textContent).toContain("Completed");
+    expect(steps[1]?.textContent).toContain("Declined");
+    expect(steps[3]?.textContent).toContain("Pending");
+    expect(steps[4]?.textContent).toContain("Next confirmation");
+    expect(h.container.textContent).toContain("1/5 done");
     await act(async () =>
       useConversationStore.setState({ status: "idle", runEndedAt: Date.now() }),
     );
     expect(h.container.querySelectorAll("[data-plan]")).toHaveLength(1);
-    expect(h.container.textContent).toContain("1/5");
+    expect(h.container.textContent).toContain("1/5 done");
     expect(h.container.textContent).not.toContain("read the price");
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(h.container.querySelectorAll(".line-through")).toHaveLength(1);
+    expect(h.container.textContent).toContain("Completed");
     expect(h.container.textContent).toContain("Declined");
     expect(h.container.querySelector('[aria-current="step"]')).toBeNull();
     await unmount(h);
