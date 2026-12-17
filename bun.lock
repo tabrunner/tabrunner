@@ -16,7 +16,7 @@
     },
     "apps/extension": {
       "name": "tabrunner",
-      "version": "0.20.1",
+      "version": "0.21.0",
       "dependencies": {
         "@base-ui-components/react": "catalog:",
         "@providerkit/agents": "catalog:",
@@ -76,7 +76,7 @@
     },
     "packages/mcp": {
       "name": "tabrunner-mcp",
-      "version": "0.20.1",
+      "version": "0.21.0",
       "bin": {
         "tabrunner-mcp": "dist/tabrunner-mcp.js",
       },
