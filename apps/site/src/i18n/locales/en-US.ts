@@ -97,7 +97,7 @@ export const enUS = {
       },
       {
         title: "Two-way MCP",
-        body: "Claude Code, Claude Desktop or another MCP client can give TabRunner a task in your browser. Your history shows which client sent it. You can also connect remote MCP servers and send task updates to a webhook. In the side panel, TabRunner asks before each remote tool call.",
+        body: "Claude Code, Claude Desktop or another MCP client can give TabRunner a task in your browser. Your history shows which client sent it. You can also connect remote MCP servers and send task updates to a webhook. In the side panel and in scheduled tasks, TabRunner asks before each remote tool call.",
       },
       {
         title: "No server. At all.",

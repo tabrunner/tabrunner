@@ -97,7 +97,7 @@ export const esES: Locale = {
       },
       {
         title: "MCP en ambas direcciones",
-        body: "Desde Claude Code, Claude Desktop u otro cliente MCP puedes encargarle a TabRunner una tarea en tu navegador. El historial indica qué cliente la pidió. También puedes conectar servidores MCP remotos y recibir avisos por webhook. En el panel lateral, TabRunner te pide permiso cada vez que va a usar una herramienta remota.",
+        body: "Desde Claude Code, Claude Desktop u otro cliente MCP puedes encargarle a TabRunner una tarea en tu navegador. El historial indica qué cliente la pidió. También puedes conectar servidores MCP remotos y recibir avisos por webhook. En el panel lateral y en las tareas programadas, TabRunner te pide permiso cada vez que va a usar una herramienta remota.",
       },
       {
         title: "Sin servidor. Ninguno en absoluto.",

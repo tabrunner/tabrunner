@@ -95,12 +95,12 @@ destinatários na rede:
 6. **Servidores MCP remotos, só se você adicionar um**: Configurações → MCP → Conectar a
    servidores MCP. Quando uma tarefa começa, e quando você clica em Testar conexão, o TabRunner se
    conecta a cada servidor ativado para listar as ferramentas dele, enviando os cabeçalhos de
-   autenticação que você salvou. Nas tarefas do painel lateral, o TabRunner pede permissão antes
-   de cada uso de uma ferramenta remota, mesmo que você já tenha aprovado o plano. A cada chamada,
-   o servidor recebe os dados que o modelo preparou, que podem incluir trechos da página ou da
-   conversa. Se o servidor fizer uma pergunta durante a tarefa, a sua resposta vai para ele.
-   O que o servidor faz com esses dados depende de quem o mantém. Sem
-   servidores, ou com todos desativados, o TabRunner não se conecta a nenhum.
+   autenticação que você salvou. Nas tarefas do painel lateral e nas agendadas, o TabRunner pede
+   permissão antes de cada uso de uma ferramenta remota, mesmo que você já tenha aprovado o plano. A
+   cada chamada, o servidor recebe os dados que o modelo preparou, que podem incluir trechos da
+   página ou da conversa. Se o servidor fizer uma pergunta durante a tarefa, a sua resposta vai para
+   ele. O que o servidor faz com esses dados depende de quem o mantém. Sem servidores, ou com todos
+   desativados, o TabRunner não se conecta a nenhum.
 7. **Os seus webhooks, só se você adicionar um**: Configurações → Comportamento → Webhooks. Quando
    acontece o evento que você escolheu (uma tarefa começa, termina, espera uma resposta sua ou dá
    erro), o TabRunner faz um POST para o endereço que você informou, com os cabeçalhos que você
@@ -199,7 +199,9 @@ ao abrir, e ele recebe o que você busca ou comenta na ajuda. A extensão não u
   mudança desse tipo. Também pergunta se não conseguir verificar se a ação é a mesma.
   A IA pode se enganar sobre o que um botão faz.
 - **Tarefas agendadas.** O painel pede uma confirmação à parte antes de criar um agendamento.
-  As tarefas agendadas rodam sem nova revisão do plano.
+  As tarefas agendadas rodam sem nova revisão do plano. Antes de pagar, enviar, apagar ou
+  finalizar algo em seu nome, ou de usar uma ferramenta MCP remota, a tarefa para e espera o
+  seu OK.
 - **Clientes MCP.** As tarefas que você delega por um cliente começam sem a revisão do plano
   no painel. O cliente deve mostrar as perguntas do TabRunner e repassar suas respostas. Se ele
   controlar o navegador diretamente, não usa o modelo nem as confirmações do TabRunner. Nesse

@@ -109,9 +109,11 @@ that step**, not **I'll do it myself**.
 
 A matching click can use that approval once. TabRunner asks if it detects a new or changed action
 with consequences or can't verify a match. Don't promise it catches every action. Panel tasks
-also ask before each remote MCP tool call and before creating a schedule. Scheduled runs and
-tasks from MCP clients don't use the panel's plan review. A client relays questions for delegated
-tasks and must ask for permission itself when it controls the browser directly.
+also ask before each remote MCP tool call and before creating a schedule. Scheduled runs and tasks
+from MCP clients don't use the panel's plan review. A scheduled run still stops and waits for the
+user's OK before it pays, sends, deletes or submits, or calls a remote MCP tool. A client relays
+questions for delegated tasks and must ask for permission itself when it controls the browser
+directly.
 
 ## Hard requirements
 
