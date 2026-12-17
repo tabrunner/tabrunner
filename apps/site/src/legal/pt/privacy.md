@@ -1,6 +1,6 @@
 # Política de privacidade do TabRunner
 
-_Última atualização: 2026-11-02 · Aplica-se ao TabRunner para navegadores Chromium (Chrome, Brave,
+_Última atualização: 2026-12-17 · Aplica-se ao TabRunner para navegadores Chromium (Chrome, Brave,
 Edge, Arc, Opera, Vivaldi)._
 
 Este documento também existe em [inglês](PRIVACY.md). Se a tradução e o texto em inglês divergirem,
@@ -121,6 +121,10 @@ destinatários na rede:
 
 Mais ninguém (nenhum servidor intermediário, nenhum proxy, nenhum serviço de analytics, nenhum
 servidor dos desenvolvedores) recebe os seus dados, em momento algum.
+
+**O site tabrunner.app é separado da extensão.** Nas páginas em português, o link "Ajuda" usa o
+featury, o serviço que mostra a nossa central de ajuda. Essas páginas carregam o script do featury
+ao abrir, e ele recebe o que você busca ou comenta na ajuda. A extensão não usa o featury.
 
 ## 3. O que continua privado
 

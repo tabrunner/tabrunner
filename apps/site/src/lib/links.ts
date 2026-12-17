@@ -24,6 +24,8 @@ export const LINKS = {
   privacy: "/privacy",
   terms: "/terms",
   docs: "/docs",
+  /** The help center. Its pages are in Portuguese only, so only Portuguese pages link to it. */
+  help: "https://help.featury.app/tabrunner/tabrunner",
   mcpDocs: "https://github.com/tabrunner/tabrunner/blob/main/docs/mcp.md",
   /**
    * Live since 2026-08-15, and the primary CTA everywhere.
