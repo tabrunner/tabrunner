@@ -75,7 +75,6 @@ async function render(board: RunBoard) {
   await act(async () => root.render(<MessageList />));
   return {
     container,
-    burst: container.querySelector("details"),
     cleanup: async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -84,25 +83,31 @@ async function render(board: RunBoard) {
 }
 
 describe("a panel watching a run it did not start", () => {
-  it("keeps the tail burst open and says the run is still working", async () => {
-    const { container, burst, cleanup } = await render(BOARD_RUN);
-    expect(burst?.open).toBe(true);
+  it("shows recent actions and starts timing the wait only when the panel opens", async () => {
+    const { container, cleanup } = await render(BOARD_RUN);
     expect(container.textContent).toContain("Clicked Generate key");
-    // No live row can reach a panel with no stream, so the dots are its only
-    // in-transcript sign the run is alive.
-    expect(container.querySelector('[aria-label="Working"]')).not.toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Choosing the next step");
+    expect(container.textContent).not.toContain("the button is below the fold");
+    await act(async () =>
+      useConversationStore.setState({
+        board: {
+          ...BOARD_RUN,
+          running: BOARD_RUN.running.map((run) => ({ ...run, awaiting: true })),
+        },
+      }),
+    );
+    expect(container.textContent).not.toContain("Choosing the next step");
     await cleanup();
   });
 
-  it("settles the burst but leaves the newest one open as history", async () => {
-    const { container, burst, cleanup } = await render({
+  it("keeps the actions visible but drops the waiting row after the run ends", async () => {
+    const { container, cleanup } = await render({
       running: [],
       pendingQuestions: [],
       queue: [],
     });
-    expect(burst?.open).toBe(true);
     expect(container.textContent).toContain("Clicked Generate key");
-    expect(container.querySelector('[aria-label="Working"]')).toBeNull();
+    expect(container.textContent).not.toContain("Choosing the next step");
     await cleanup();
   });
 });

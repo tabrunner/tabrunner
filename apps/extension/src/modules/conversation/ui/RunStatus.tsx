@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { boardQuestionHere, boardRunHere, bridgeRunHere, useConversationStore } from "./store";
 import { DrivenTabChip } from "./DrivenTabChip";
@@ -55,9 +55,6 @@ export function RunStatus() {
     (s) => s.conversations.find((c) => c.id === s.activeId)?.tabs?.[0],
   );
 
-  const idleVerbs = t("run.idle", { returnObjects: true });
-  const [verbIdx, setVerbIdx] = useState(0);
-
   // This panel's own run when it has one; the board's record of the run it
   // reopened into otherwise — but never a bridge session's: that one keeps its
   // own band, which names the client and this one cannot.
@@ -72,38 +69,8 @@ export function RunStatus() {
   // Parked speaks "waiting": the armed approval card (panel memory, re-armed
   // on reconnect) or the board's mark (a run parked while this panel was away).
   // An unanswered ask_user ends the run — it joins here, never the working verb.
-  const awaiting = awaitingApproval || boardRun?.awaiting === true || awaitingAnswer;
-
-  useEffect(() => {
-    if (!running || awaiting) return;
-    let rotate: ReturnType<typeof setTimeout>;
-    const schedule = () => {
-      // Random 1–2 min. Tools churn in under a second, so a verb that tracked
-      // them read as flicker — the live rows above already name the tool.
-      // The verb is mood, the shimmer is the "alive" signal; it only needs to
-      // keep the bar from feeling like a frozen frame.
-      rotate = setTimeout(
-        () => {
-          // Index 0 is the plain opener every run starts on — a fresh task
-          // announcing itself as "Lollygagging" reads like the agent is
-          // slacking. After that the pick is random from the rest: walking the
-          // list in order means a ten-minute run only ever sees the first
-          // handful, so the tail may as well not be there. Never twice in a
-          // row — a repeat looks like the frozen frame this rotation exists
-          // to disprove.
-          setVerbIdx((i) => {
-            if (idleVerbs.length < 3) return i;
-            const next = 1 + Math.floor(Math.random() * (idleVerbs.length - 1));
-            return next !== i ? next : next === 1 ? idleVerbs.length - 1 : next - 1;
-          });
-          schedule();
-        },
-        60_000 + Math.random() * 60_000,
-      );
-    };
-    schedule();
-    return () => clearTimeout(rotate);
-  }, [running, awaiting, idleVerbs.length]);
+  const awaiting =
+    awaitingApproval || boardRun?.awaiting === true || awaitingAnswer || elicitation !== null;
 
   // A running approximation, not the run's total: this counts the usage events
   // THIS panel received, and mid-run nobody has published the authoritative sum
@@ -227,84 +194,33 @@ export function RunStatus() {
     );
   }
 
-  // Modulo, not a bare index: switching language mid-run swaps in a catalog
-  // that may be shorter than the index we are sitting on.
-  const verb = idleVerbs[verbIdx % idleVerbs.length] ?? idleVerbs[0] ?? "";
-
-  // Parked on the user: an approval gate or an open question. The run is
-  // blocked on the answer (the timer keeps counting) — nothing is working, so
-  // the shimmer would be lying.
   const parked = awaiting && !replanning;
-  const statusLabel = replanning
-    ? // A revision was just sent and the revised plan is still being drawn. The
-      // generic verb would read as "it ignored your note" — name the gap.
-      t("run.revisingPlan")
-    : parked
-      ? // The board's awaiting mark covers both parks; the card on screen says
-        // which. A server's question is not an approval — "your answer" is the
-        // honest word for it.
-        elicitation !== null || awaitingAnswer
-        ? t("run.awaitingAnswer")
-        : t("run.awaitingApproval")
-      : `${verb}…`;
+  let statusLabel = t("board.working");
+  if (replanning) statusLabel = t("run.revisingPlan");
+  else if (parked) {
+    statusLabel = t(elicitation || awaitingAnswer ? "run.awaitingAnswer" : "run.awaitingApproval");
+  }
 
-  /**
-   * Loud on purpose. Something is clicking and typing in your browser right now,
-   * and the muted one-liner this replaced read like a footer — you could scroll
-   * past it and not register that a run was live.
-   *
-   * `run-band-live` is the panel's one authored moment: the band rises into
-   * place and a single wash of brand light crosses it, once, on mount. Taking
-   * the wheel of a browser somebody is sitting in front of is the event this
-   * product is *about*, and it used to happen by subtree swap — the footer
-   * blinked from settled to live and shoved the transcript with no transition.
-   */
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="run-band-live flex flex-col gap-0.5 border-t border-brand-200 bg-brand-50 px-3 py-2 dark:border-brand-900 dark:bg-brand-950/60"
-    >
+    <div className="arrive flex flex-col gap-1 border-t border-neutral-200 bg-white px-3 py-2 dark:border-neutral-800 dark:bg-neutral-950">
       <div className="flex items-center gap-2 text-sm">
-        {/* One motion only — the shimmering verb is the live signal, so the dot stays still. */}
-        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400" />
-        {/* Keyed on the words, so a verb rotation or a park/resume fades the new
-            state in rather than substituting it between frames — the wrapper
-            carries the fade because `arrive` and `shimmer-text` are both the
-            `animation` shorthand and would overwrite each other on one element.
-            Truncates: es/pt-BR at 320px would otherwise eat the timer. */}
-        <span key={statusLabel} className="arrive min-w-0 flex-1 truncate">
-          {/* Gold, not brand: emerald means the agent is acting, and parked is
-              the opposite — the run is stopped dead on the user. It joins the
-              amber dot beside it, the board's "?" chip and the queue card's
-              amber rail, which already speak for this state everywhere else. */}
-          <span
-            className={
-              parked
-                ? "font-semibold text-amber-700 dark:text-amber-300"
-                : "shimmer-text font-semibold"
-            }
-          >
-            {statusLabel}
-          </span>
+        <span aria-hidden className="inline-block size-2 shrink-0 rounded-full bg-amber-400" />
+        <span
+          role="status"
+          className={`min-w-0 flex-1 font-medium ${
+            parked ? "text-amber-800 dark:text-amber-300" : "text-neutral-800 dark:text-neutral-100"
+          }`}
+        >
+          {statusLabel}
         </span>
-        {/* Gold, beside the clock: recording is the run measuring itself, and
-            the two things this row measures belong together. Red would be the
-            product's only red and already means "failed" here. The dot is
-            small and still — the left-hand one is the live signal, and two
-            competing pulses would say nothing. */}
         {recording && (
           <span className="telemetry ml-auto flex shrink-0 items-center gap-1 text-[11px] font-semibold tracking-wide">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
             {t("walkthrough.rec")}
           </span>
         )}
-        {/* Neutral, not telemetry-gold: mid-stream the clock ticks too fast to
-            read, and gold on the brand wash was accent on accent. The shimmer
-            is the live signal; gold stays for the measurement at rest — the
-            settled band's receipt below keeps it. */}
         <span
-          className={`shrink-0 text-xs text-neutral-500 dark:text-neutral-400 ${
+          className={`shrink-0 text-xs text-neutral-600 tabular-nums dark:text-neutral-400 ${
             recording ? "" : "ml-auto"
           }`}
           aria-hidden="true"
@@ -318,11 +234,6 @@ export function RunStatus() {
           {t("chat.stop")}
         </Button>
       </div>
-      {/* The run's target gets its own row: squeezed between the verb and the
-          timer it truncated to a letter, and a chip you cannot read cannot be
-          clicked. It belongs to the header, so it sits in the DOT's column,
-          not the plan's — indented to 1.125rem its favicon landed exactly on
-          the glyph column and the tab read as a fifth step. */}
       <DrivenTabChip />
       {/* One list per screen: at the plan gate the approval card right above
           carries the same steps WITH what's done and what changed, and a second

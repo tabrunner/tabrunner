@@ -1,10 +1,10 @@
+import { i18n } from "@/i18n";
 import { truncateTo } from "@/lib/format";
+import { scopeHostOf } from "@/lib/host";
+import { stepHint } from "../step-hint";
+import type { Message } from "../types";
 
-/**
- * Tool → i18n key for the human label ("Reading page"). Shared by the live
- * step rows, the persisted trace, and the RunStatus verb so one tool never
- * reads three different ways.
- */
+/** Present tense fallback when the action has no readable target. */
 const TOOL_VERB_KEYS = {
   navigate: "run.tool.navigate",
   go_back: "run.tool.go_back",
@@ -46,119 +46,72 @@ export function toolVerbKey(tool: string | undefined): ToolVerbKey | undefined {
   return TOOL_VERB_KEYS[tool as keyof typeof TOOL_VERB_KEYS];
 }
 
-function text(value: unknown, max = 48): string | undefined {
-  if (typeof value !== "string" || !value.trim()) return undefined;
-  return truncateTo(value, max);
-}
-
-/** Host only — the full URL is in the drill-down, and it never fits on one line. */
-function host(value: unknown): string | undefined {
-  const raw = text(value, 200);
-  if (!raw) return undefined;
-  try {
-    return new URL(raw).host.replace(/^www\./, "");
-  } catch {
-    return text(raw);
-  }
-}
-
-/**
- * Tools that declare an `intent` (agent/prompt.ts) — the ones whose arguments a
- * human cannot read. The phrase replaces the opaque locator only; a value the
- * call also carries is already readable and stays beside it.
- */
-const INTENT_TOOLS = new Set([
-  "navigate",
-  "go_back",
-  "open_tab",
-  "click",
-  "type",
-  "fill",
-  "evaluate",
-]);
-
-/**
- * The distinguishing argument of a tool call, short enough for one row:
- * "Navigating · news.ycombinator.com" beats three identical "Navigating" lines.
- */
-export function toolHint(
-  tool: string | undefined,
-  args: Record<string, unknown> | undefined,
-): string | undefined {
-  if (!tool || !args) return undefined;
-  const intent = INTENT_TOOLS.has(tool) ? text(args.intent) : undefined;
+/** Only the target belongs in the sentence, never the typed value, script or locator. */
+export function toolHint(tool: string | undefined, args?: Message["args"]): string | undefined {
+  if (!args) return;
   switch (tool) {
     case "navigate":
-    case "open_tab": {
-      // The host is the row's only trace of where the browser went — the result
-      // summary just says "Navigated successfully". On a browser agent that fact
-      // outranks the model's phrase, so it leads and the phrase follows.
-      const where = host(args.url);
-      return where && intent ? `${where}: ${intent}` : (intent ?? where);
-    }
-    case "go_back":
-      // Where the tab returns to is unknowable at call time — the intent is it.
-      return intent;
-    case "find":
-      return text(args.query);
+    case "open_tab":
+      return typeof args.url === "string" ? (scopeHostOf(args.url) ?? undefined) : undefined;
+    case "press_key":
+      return stepHint(tool, args);
     case "click":
-      return intent ?? text(args.ref);
-    case "type": {
-      // Same shape as fill now that typing names its field: where, then what.
-      const value = text(args.text);
-      return intent && value ? `${intent}: ${value}` : (intent ?? value);
+    case "fill":
+    case "type":
+    case "evaluate": {
+      const name = typeof args.intent === "string" ? args.intent.trim() : "";
+      if (
+        !name ||
+        /^e\d+$/i.test(name) ||
+        /https?:\/\/\S*\?/i.test(name) ||
+        name === args.ref ||
+        name === args.text ||
+        name === args.expression
+      )
+        return;
+      return truncateTo(name, 120);
     }
-    case "fill": {
-      // Where and what both matter — "the ZIP code: 93619-…" says what went
-      // where. Only the locator is opaque, so only the locator is replaced.
-      const where = intent ?? text(args.ref, 12);
-      const value = text(args.text);
-      return where && value ? `${where}: ${value}` : (where ?? value);
-    }
-    case "evaluate":
-      // Without an intent the code is the action — the row must show what ran,
-      // not just that it ran.
-      return intent ?? text(args.expression);
-    case "read_network_requests":
-      return text(args.url_filter);
-    case "read_history":
-      return text(args.query);
-    case "skill":
-      // The name IS the action — "Loading skill · invoice-download".
-      return text(args.name);
-    case "press_key": {
-      // A chord reads as the chord: "Mod+a", not just "a".
-      const mods = Array.isArray(args.modifiers)
-        ? args.modifiers.filter((m): m is string => typeof m === "string" && m.trim() !== "")
-        : [];
-      const key = text(args.key);
-      return key ? [...mods, key].join("+") : undefined;
-    }
-    case "scroll_down":
-    case "scroll_up":
-      return typeof args.amount === "number" ? `${args.amount}px` : undefined;
-    default:
-      return undefined;
   }
 }
 
-/**
- * A hint that belongs only in the drawer: the argument that names the attempt
- * ("switch to tab 42") once the result already said it better ("Switched to
- * Gmail"). The visible row trades attempt for outcome; the drawer keeps both.
- */
-export function displacedHint(
-  tool: string | undefined,
-  args: Record<string, unknown> | undefined,
-): string | undefined {
-  if (!tool || !args) return undefined;
-  switch (tool) {
-    case "switch_tab":
-    case "group_tab":
-    case "close_tab":
-      // The call's only handle; the tab's title is the result's job.
-      return typeof args.tab_id === "number" ? `#${args.tab_id}` : undefined;
-    default:
-      return undefined;
+/** A successful click proves a click, not the effect its label promises. */
+export function actionLabel({ tool, args, live, ok, content }: Message): string {
+  if (!tool || (!live && ok !== true)) return content;
+  const target = toolHint(tool, args);
+  const t = i18n.t;
+  if (target) {
+    switch (tool) {
+      case "navigate":
+      case "open_tab":
+        return live ? t("run.opening", { target }) : t("errors.openedTabAt", { host: target });
+      case "click":
+        return t(live ? "run.clicking" : "run.clicked", { target });
+      case "type":
+        return t(live ? "run.typing" : "run.typedIn", { target });
+      case "fill":
+        return t(live ? "run.filling" : "run.filled", { target });
+      case "press_key":
+        return t(live ? "run.pressing" : "run.pressed", { target });
+      case "evaluate":
+        return t(live ? "run.runningScript" : "run.ranScript", { target });
+    }
   }
+  if (live) {
+    const key = toolVerbKey(tool);
+    return key ? t(key) : t("chat.working");
+  }
+  // These calls otherwise return a generic "Finished <tool>". Tab changes and
+  // other tools already have a result that names the actual destination.
+  switch (tool) {
+    case "type":
+      return t("run.typed");
+    case "scroll_up":
+      return t("run.scrolledUp");
+    case "scroll_down":
+      return t("run.scrolledDown");
+    case "navigate":
+    case "open_tab":
+      if (args?.url) return t(tool === "navigate" ? "errors.navigatedBare" : "errors.openedTab");
+  }
+  return content;
 }

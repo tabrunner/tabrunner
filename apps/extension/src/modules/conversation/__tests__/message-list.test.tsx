@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // Regression check for the jump-to-latest pill. The shadcn scroller's
 // `scrollable.end` means "unseen content below the viewport" (the old
@@ -34,6 +34,12 @@ Element.prototype.scrollTo = function (
 // test-setup inits the shared instance but never registers it with
 // react-i18next; without this useTranslation finds no instance.
 beforeAll(() => setI18n(i18n));
+beforeEach(() => {
+  useConversationStore.setState({
+    activeId: null,
+    board: { running: [], pendingQuestions: [], queue: [] },
+  });
+});
 
 const MESSAGES: Message[] = [
   { id: "u1", role: "user", content: "Summarize the page", timestamp: 0 },
@@ -156,7 +162,7 @@ function stubScrollLayout(container: HTMLElement, rows: number): HTMLElement {
 describe("transcript scroll on settle", () => {
   // Regression for shadcn-ui/ui#11128 (fixed upstream post-0.3.0, carried as a
   // bun patch): mount-time anchors never enter the handled set, so a
-  // same-count swap — the working dots replaced by the error bubble — took
+  // same-count swap — the waiting line replaced by the error bubble — took
   // the "count unchanged" branch and yanked the reader to the oldest anchor.
   const SEED: Message[] = [
     { id: "u1", role: "user", content: "first task", timestamp: 0 },
@@ -165,7 +171,7 @@ describe("transcript scroll on settle", () => {
   ];
 
   it("a same-count settle swap keeps the reader at the live edge", async () => {
-    // Running: three messages + the working-dots row = four items.
+    // Running: three messages + the waiting line = four items.
     useConversationStore.setState({ messages: SEED, status: "running" });
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -179,7 +185,7 @@ describe("transcript scroll on settle", () => {
     });
     expect(viewport.scrollTop).toBe(200);
 
-    // The run dies: the dots row is replaced by the error bubble — four items
+    // The run dies: the waiting line is replaced by the error bubble — four items
     // in, four items out, so the scroller takes its "count unchanged" branch.
     await act(async () => {
       useConversationStore.setState({
@@ -209,6 +215,7 @@ describe("error bubble", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => root.render(<MessageList />));
+    onTestFinished(() => unmount({ root, container }));
     return container;
   }
 
@@ -274,6 +281,7 @@ describe("ask_user chips", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => root.render(<MessageList />));
+    onTestFinished(() => unmount({ root, container }));
     return container;
   }
 
@@ -377,11 +385,12 @@ describe("a stopped run", () => {
 });
 
 describe("transcript scroll when the run finishes", () => {
-  // A run settling mid-read: the working-dots row vanishes and the burst flips
+  // A run settling mid-read: the waiting line vanishes and the burst flips
   // live→settled. If the reader scrolled up to follow along, the settle must
   // not yank them — least of all to the top.
   const SEED: Message[] = [
-    { id: "u1", role: "user", content: "rank the domains", timestamp: 0 },
+    ...MESSAGES,
+    { id: "u2", role: "user", content: "rank the domains", timestamp: 2 },
     { id: "s1", role: "step", tool: "snapshot", content: "Captured 154 elements", timestamp: 1 },
     { id: "s2", role: "step", tool: "click", content: "Clicked", timestamp: 2 },
   ];
@@ -392,16 +401,17 @@ describe("transcript scroll when the run finishes", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => root.render(<MessageList />));
-    // seed(3) + burst grouping may fold steps — give the layout 6 rows.
-    const viewport = stubScrollLayout(container, 6);
+    // Three messages, a group of browser actions and the waiting row.
+    const viewport = stubScrollLayout(container, 5);
     // The reader scrolled UP — off the live edge, mid-transcript.
     await act(async () => {
+      viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
       viewport.scrollTop = 100;
       viewport.dispatchEvent(new Event("scroll"));
     });
     expect(viewport.scrollTop).toBe(100);
 
-    // The run finishes: done with a summary lands, dots vanish, burst settles.
+    // The run finishes: done with a summary lands, the wait ends, burst settles.
     await act(async () => {
       useConversationStore.setState({
         messages: [...SEED, { id: "a2", role: "assistant", content: "The answer.", timestamp: 3 }],
@@ -412,49 +422,96 @@ describe("transcript scroll when the run finishes", () => {
       await new Promise((r) => setTimeout(r));
     });
 
-    // The burst must NOT have snapped shut — a controlled open-on-live would
-    // fold the transcript under a scrolled-up reader (that shrink is what the
-    // scroller reads as a cue to re-follow the bottom).
-    expect(container.querySelector("details")?.open).toBe(true);
+    expect(container.textContent).toContain("Clicked");
+    expect(viewport.scrollTop).toBe(100);
     await act(async () => root.unmount());
     container.remove();
   });
 });
 
-describe("settled burst defaults", () => {
-  // Settled bursts used to mount all closed, so reopening the panel shrank
-  // every run to its final bubble no matter how short the transcript was.
-  // The newest burst mounts open instead — the recent steps read as history —
-  // while older ones stay one quiet line each.
-  const SEED: Message[] = [
-    { id: "u1", role: "user", content: "first task", timestamp: 0 },
-    { id: "r1", role: "reasoning", content: "hmm", timestamp: 1 },
-    { id: "s1", role: "step", tool: "click", content: "Clicked", timestamp: 2 },
-    { id: "a1", role: "assistant", content: "first done", timestamp: 3 },
-    { id: "u2", role: "user", content: "second task", timestamp: 4 },
-    { id: "r2", role: "reasoning", content: "hmm", timestamp: 5 },
-    { id: "s2", role: "step", tool: "click", content: "Clicked", timestamp: 6 },
-    { id: "a2", role: "assistant", content: "second done", timestamp: 7 },
-  ];
+describe("action trail", () => {
+  const click: Message = {
+    id: "s1",
+    role: "step",
+    timestamp: 1,
+    tool: "click",
+    ok: true,
+    content: "Clicked",
+    args: { intent: "Send" },
+  };
 
-  it("mounts the newest burst open and older ones closed", async () => {
-    useConversationStore.setState({
-      messages: SEED,
-      status: "idle",
-      streamingText: "",
-      reasoningText: "",
-    });
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<MessageList />));
-    // No summary message in the seed, so every details is a burst card.
-    const bursts = [...container.querySelectorAll("details")];
-    expect(bursts).toHaveLength(2);
-    expect(bursts[0]?.open).toBe(false);
-    expect(bursts[1]?.open).toBe(true);
-    await act(async () => root.unmount());
-    container.remove();
+  it("shows five actions plus the current one, with reads and previous actions a click away", async () => {
+    const view = await renderList();
+    const { container } = view;
+    const messages = Array.from({ length: 6 }, (_, i) => ({
+      ...click,
+      id: `click-${i}`,
+      args: { intent: `Link ${i}` },
+    }));
+    await act(async () =>
+      useConversationStore.setState({
+        messages: [
+          ...messages,
+          { ...click, id: "read", tool: "snapshot", content: "Read the page" },
+          { ...click, live: true, ok: undefined },
+        ],
+        status: "running",
+      }),
+    );
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === name)!;
+    expect(container.textContent).not.toContain("Read the page");
+    expect(container.textContent).not.toContain("Link 0");
+    expect(container.textContent).toContain("Clicked Link 1");
+    expect(container.textContent).toContain("Clicking Send");
+    expect(container.textContent).not.toContain("Choosing the next step");
+    expect(container.querySelectorAll("li")).toHaveLength(6);
+    await act(async () => button("Show 1 earlier action").click());
+    expect(container.textContent).toContain("Clicked Link 0");
+    await act(async () => button("Details").click());
+    expect(container.textContent).toContain("Read the page");
+    await act(async () =>
+      useConversationStore.setState({
+        messages: [
+          { ...click, id: "failed", tool: "snapshot", ok: false, content: "Cannot read this page" },
+          ...messages,
+        ],
+      }),
+    );
+    expect(container.textContent).toContain("Cannot read this page");
+    await unmount(view);
+  });
+
+  it("settles the same row, then times only the gap before the next action", async () => {
+    const view = await renderList();
+    vi.useFakeTimers();
+    try {
+      await act(async () =>
+        useConversationStore.setState({
+          messages: [{ ...click, live: true, ok: undefined }],
+          status: "running",
+        }),
+      );
+      const row = view.container.querySelector("li");
+      expect(row?.textContent).toBe("Clicking Send");
+      await act(async () => useConversationStore.setState({ messages: [click] }));
+      expect(view.container.querySelector("li")).toBe(row);
+      expect(row?.textContent).toBe("Clicked Send");
+      await act(async () => {
+        vi.advanceTimersByTime(2999);
+      });
+      const status = () => view.container.querySelector('[role="status"]')?.textContent;
+      expect(status()).toBe("Choosing the next step");
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(status()).toBe("Choosing the next step · 3s");
+      await act(async () => useConversationStore.setState({ streamingText: "The answer" }));
+      expect(status()).toBeUndefined();
+    } finally {
+      await unmount(view);
+      vi.useRealTimers();
+    }
   });
 });
 

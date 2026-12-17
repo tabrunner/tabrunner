@@ -183,34 +183,6 @@ body {
 }
 
 /*
- * Waiting on the first token — three dots breathing in sequence. Deliberately
- * not a bounce: every other "alive" signal in the panel eases smoothly (the
- * shimmer sweep, the amber pulse), and a bouncing dot made a fourth idiom for
- * the one idea those already carry.
- */
-@keyframes tabrunner-thinking {
-  0%,
-  60%,
-  100% {
-    opacity: 0.25;
-  }
-  30% {
-    opacity: 1;
-  }
-}
-
-.thinking-dot {
-  animation: tabrunner-thinking 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .thinking-dot {
-    animation: none;
-    opacity: 0.6;
-  }
-}
-
-/*
  * Sign-in connected — the one genuinely good moment in setup, so it gets a
  * beat rather than a static green box: the provider's own mark lands, a ring
  * breaks off it once, the check draws onto its corner, and the words follow.
@@ -313,12 +285,7 @@ body {
  * reads as live and waiting rather than as a decorative dotted rule. This is
  * an empty state asking for a goal, and a static dotted line says nothing.
  * Period is 8 user units, so -16 lands exactly two dashes on and the loop is
- * seamless. `resting` is still on purpose — the panel already has three loops
- * (the shimmer, the thinking dots, this), and a fourth competing "alive" signal
- * would dilute all of them. A cut `waiting` pose broke that rule by reusing
- * `.thinking-dot` itself — the panel's "the model is working right now" mark —
- * inside an idle Settings card, which is worse than a fourth loop: it was the
- * second one, lying.
+ * seamless. Only the ready pose moves.
  */
 @keyframes tabrunner-march {
   to {
@@ -342,76 +309,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .comet-runway {
     animation: none;
-  }
-}
-
-/*
- * ── The run band takes the wheel ────────────────────────────────────────────
- *
- * The one authored moment in the panel. Starting a run is when the agent takes
- * control of a browser the user is still sitting in front of, and until now the
- * footer swapped subtrees with no transition — the band simply blinked from
- * settled to live and shoved the transcript. The comet crossing its own status
- * band is the motion this product already owns: a single wash of brand light
- * travels left to right, once, and the band rises into place behind it. It runs
- * on mount only, so a long run never repeats it.
- */
-/*
- * Swept by background-position rather than by translating the layer, which is
- * the same trick .shimmer-text uses — one material idea in the panel, and it
- * means the band needs no `overflow: hidden` to contain the light. That
- * matters: the band's Stop button sits on a negative margin, and clipping the
- * band would clip its focus ring.
- */
-@keyframes tabrunner-wash {
-  from {
-    background-position: 150% center;
-  }
-  to {
-    background-position: -50% center;
-  }
-}
-
-/*
- * `isolation: isolate` and the `z-index: -1` below are a pair, and the wash is
- * wrong without both. A positioned descendant paints above its ancestor's
- * in-flow inline content, so the first cut swept the light *over* the band's own
- * text: at the peak the verb went 7.29:1 → 3.18:1 and the parked label 5.21:1 →
- * 2.64:1, i.e. the one authored moment made its own words unreadable while it
- * played. `z-index: -1` puts the light back under the type — but only once the
- * band is a stacking context, or the wash would sink behind the band's
- * background too and vanish. Lowering the gradient's alpha does not fix this:
- * even at 0.10 the parked label only reaches 4.33:1.
- */
-.run-band-live {
-  position: relative;
-  isolation: isolate;
-  animation: tabrunner-rise 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.run-band-live::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: linear-gradient(
-    100deg,
-    transparent 30%,
-    color-mix(in oklab, var(--color-brand-400) 38%, transparent) 50%,
-    transparent 70%
-  );
-  background-size: 250% 100%;
-  animation: tabrunner-wash 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* The band still arrives — it just arrives without the light crossing it. */
-@media (prefers-reduced-motion: reduce) {
-  .run-band-live {
-    animation: none;
-  }
-  .run-band-live::after {
-    display: none;
   }
 }
 

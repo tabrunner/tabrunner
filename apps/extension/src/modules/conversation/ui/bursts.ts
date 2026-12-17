@@ -1,82 +1,63 @@
 import type { Message } from "../types";
 
-/**
- * With reasoning hidden, a transcript alternates heavy "Thought for 2s" chips
- * with quiet tool rows — one row per action, all noise. A burst folds each
- * maximal run of thoughts and steps into a single quiet line ("Thinking,
- * Clicking e25, Typing 200 and 5 more · 2m 10s") that expands back to the
- * rows. Any run with 2+ items and at least one step folds — thinking is not
- * required. What stays flat: a lone chip or a single tool row (already quiet),
- * and thought-only runs (a burst's summary is built from its steps).
- */
+/** A continuous stretch of work between messages. Details restore the original order. */
 export interface Burst {
   kind: "burst";
   id: string;
-  /** The run in original order — steps and the thoughts between them. */
   items: Message[];
-  steps: Message[];
-  /** Epoch ms when the run began. A thought's timestamp marks its END, so a leading thought walks back its elapsed. */
-  startedAt: number;
-  /** Epoch ms when the run ended — absent while it is the tail of the transcript. */
-  endedAt?: number;
-  /** Run in flight and this burst is the transcript's tail — open the whole
-   *  run (thinking phases included), settling closed only when it ends. */
-  live: boolean;
+  actions: Message[];
 }
 
 export type RenderItem = { kind: "message"; msg: Message } | Burst;
 
-/** An ask_user card is a pause for the user, not an action — it never folds into a burst.
- *  Neither does a tool-less step: those are local notes (slash-command results), and
- *  folding one in would count it as an "other action" it isn't. */
-function burstable(m: Message): boolean {
-  return (
-    m.role === "reasoning" || (m.role === "step" && m.tool !== undefined && m.tool !== "ask_user")
-  );
+const READS = new Set([
+  "snapshot",
+  "read_page_text",
+  "find",
+  "list_tabs",
+  "read_history",
+  "read_network_requests",
+  "read_console_messages",
+]);
+
+/** A read still explains a wait while it runs. Only successful reads become details. */
+function isAction(msg: Message): boolean {
+  return msg.role === "step" && (msg.ok !== true || !msg.tool || !READS.has(msg.tool));
 }
 
-export function groupBursts(messages: Message[], running = false): RenderItem[] {
+export function groupBursts(messages: Message[], showReasoning = false): RenderItem[] {
   const out: RenderItem[] = [];
-  let run: Message[] = [];
+  let items: Message[] = [];
 
-  const flush = (endedAt?: number) => {
-    const first = run[0];
+  function flush() {
+    const first = items[0];
     if (!first) return;
-    const steps = run.filter((m) => m.role === "step");
-    if (steps.length > 0 && run.length > 1) {
-      out.push({
-        kind: "burst",
-        id: first.id,
-        items: run,
-        steps,
-        startedAt: first.timestamp - (first.role === "reasoning" ? (first.elapsed ?? 0) : 0),
-        endedAt,
-        // Keyed to the run, not to a step's live flag: a burst tied to an
-        // in-flight step would flap open/closed on every think→act boundary.
-        live: running && endedAt === undefined,
-      });
+    if (items.some((m) => m.role === "step")) {
+      out.push({ kind: "burst", id: first.id, items, actions: items.filter(isAction) });
     } else {
-      out.push(...run.map((msg) => ({ kind: "message" as const, msg })));
+      for (const msg of items) out.push({ kind: "message", msg });
     }
-    run = [];
-  };
+    items = [];
+  }
 
-  for (const m of messages) {
+  for (const msg of messages) {
+    const tool = msg.role === "step" ? msg.tool : undefined;
     // Older runs stored a successful done call as well as the answer itself.
-    if (m.role === "step" && m.tool === "done" && m.ok) continue;
-    // Retries update one status, not the count of browser actions. Keep the
-    // first row's key so an open error detail stays open as the count changes.
-    if (m.role === "step" && m.tool === "retry") {
-      flush(m.timestamp);
-      const last = out.at(-1);
-      if (last?.kind === "message" && last.msg.tool === "retry") {
-        last.msg = { ...m, id: last.msg.id };
-      } else out.push({ kind: "message", msg: m });
-    } else if (burstable(m)) run.push(m);
-    else {
-      flush(m.timestamp);
-      out.push({ kind: "message", msg: m });
+    if (tool === "done" && msg.ok) continue;
+    // Questions, failures and notices must never disappear behind earlier actions.
+    if (
+      (msg.role === "reasoning" && !showReasoning) ||
+      (tool && msg.ok !== false && !["ask_user", "retry", "warn", "interrupted"].includes(tool))
+    ) {
+      items.push(msg);
+      continue;
     }
+    flush();
+    const last = out.at(-1);
+    // A retry updates one status. Preserve its key and any open error details.
+    if (tool === "retry" && last?.kind === "message" && last.msg.tool === "retry") {
+      last.msg = { ...msg, id: last.msg.id };
+    } else out.push({ kind: "message", msg });
   }
   flush();
   return out;

@@ -1,16 +1,6 @@
 import { truncateTo } from "@/lib/format";
 
-/**
- * The distinguishing argument of a tool call, short enough for one line —
- * "navigate · reddit.com" beats a dozen identical "navigate" rows. Background-safe
- * sibling of the panel's `toolHint` (conversation/ui/tool-labels.ts): the runtime
- * boundary keeps ui/ code out of the writer and the agent tools, so the two hint
- * functions live on their own sides of it.
- *
- * switch_tab/group_tab/close_tab are the one intentional divergence: the panel
- * drops the id once the result names the tab, while the transcript note keeps it —
- * `#42 — Switched to Gmail` pins the attempt even after the tab is gone.
- */
+/** The technical trace for history and diagnostics. Not a user-facing action label. */
 export function stepHint(
   tool: string | undefined,
   args: Record<string, unknown> | undefined,
@@ -18,8 +8,7 @@ export function stepHint(
   if (!tool || !args) return undefined;
   const text = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? truncateTo(value, 48) : undefined;
-  // Tools that declare an `intent` (agent/prompt.ts) — see the panel twin for
-  // why the phrase replaces the locator but never a readable value.
+  // Only these tools declare an intent (agent/prompt.ts).
   const intent = ["navigate", "go_back", "open_tab", "click", "type", "fill", "evaluate"].includes(
     tool,
   )
