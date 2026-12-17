@@ -45,6 +45,13 @@ describe("visible action labels", () => {
     );
   });
 
+  it("distinguishes clearing a field from filling it", () => {
+    const args = { intent: "the address", text: "" };
+    expect(label("fill", args, "", true)).toBe("Clearing the address");
+    expect(label("fill", args, "Filled the field")).toBe("Cleared the address");
+    expect(label("fill", { text: "" }, "Filled the field")).toBe("Cleared the field");
+  });
+
   it("names a tab from the result and a key from the actual chord", () => {
     const args = { tab_id: 42 };
     expect(label("switch_tab", args, "Switched to Orders")).toBe("Switched to Orders");

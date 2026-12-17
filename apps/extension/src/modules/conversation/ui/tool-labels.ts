@@ -79,6 +79,10 @@ export function actionLabel({ tool, args, live, ok, content }: Message): string 
   if (!tool || (!live && ok !== true)) return content;
   const target = toolHint(tool, args);
   const t = i18n.t;
+  if (tool === "fill" && args?.text === "") {
+    if (target) return t(live ? "run.clearing" : "run.cleared", { target });
+    return t(live ? "run.clearingField" : "run.clearedField");
+  }
   if (target) {
     switch (tool) {
       case "navigate":

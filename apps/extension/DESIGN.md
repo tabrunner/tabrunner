@@ -12,6 +12,12 @@ The panel uses compact rows, plain surfaces and dividers to leave room for the t
 
 Use the scales in `src/lib/theme.css`: indigo-tinted neutrals for the surface, emerald for actions and selection, gold for live work and attention. A colored dot never carries a state by itself. Pair it with a word or a recognizable icon. The comet mark starts in `src/shared/logo.ts`; regenerate the assets with `bun run icons`.
 
+## Following a task
+
+Keep actions and plan steps separate. A click on Send does not prove that a message went out. In the chat, show the five most recent actions between messages, with earlier actions one click away. Name the page or control, not what was typed. Put successful page reads under Details. Keep failures visible. The last line names the current action or, between actions, shows the wait time after three seconds.
+
+The plan opens above the composer. Show the number of confirmed steps, mark the current one with an arrow and a word, and leave the others readable. Scroll the list, not the chat, to follow the current step. A collapsed plan still names the current step and the next confirmation. During review, opening instructions must not change a checkbox. Keep amounts, recipients and consequences in view.
+
 ## Conversation navigation
 
 A conversation name opens its chat. It never opens a browser tab or changes what the task is doing. Keep the browser tab and stop controls with the task inside the chat. Use a short list of other active chats instead of a second sidebar: it takes less space in a narrow panel and makes it one click to answer a question. Put chats that need a reply first, label the queue in words and keep the full list one click away. Switching is instant; show a loading label only while the transcript is being read. Drafts stay with the chats where they were written.

@@ -890,6 +890,7 @@ function NextAction() {
 function WaitingForAction({ showReasoningOn }: { showReasoningOn: boolean }) {
   const busy = useConversationStore(
     (s) =>
+      s.queuedRun !== null ||
       s.streamingText !== "" ||
       (showReasoningOn && !!s.reasoningText) ||
       s.replanning ||
@@ -1158,7 +1159,11 @@ function Transcript() {
             </MessageScrollerItem>
           )}
           {live && !question && !planApproval && !elicitation && !hasLiveStep && (
-            <WaitingForAction key={activeId} showReasoningOn={showReasoningOn} />
+            // A reopened panel can receive a finished action without its step_start.
+            <WaitingForAction
+              key={`${activeId}:${messages.at(-1)?.id}`}
+              showReasoningOn={showReasoningOn}
+            />
           )}
         </MessageScrollerContent>
       </MessageScrollerViewport>

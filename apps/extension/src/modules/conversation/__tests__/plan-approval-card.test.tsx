@@ -76,17 +76,18 @@ describe("the plan approval card", () => {
     const { rows, approve } = await renderGate();
     expect(rows).toHaveLength(3);
     expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3);
-    expect(container.querySelector(".line-through")).toBeNull();
+    expect(container.textContent).not.toContain("Completed");
+    expect(container.querySelector('[aria-current="step"]')).toBeNull();
     expect(container.textContent).not.toContain("new");
     expect(container.textContent).toContain("3 checked · 0 to confirm");
     expect(approve).not.toHaveBeenCalled();
   });
 
-  it("strikes only verified steps and offers choices for the rest", async () => {
+  it("marks only verified steps and offers choices for the rest", async () => {
     const { rows } = await renderGate({ current: 2, completed: [0, 1], reapproval: true });
-    expect(rows[0]?.querySelector(".line-through")).not.toBeNull();
-    expect(rows[1]?.querySelector(".line-through")).not.toBeNull();
-    expect(rows[2]?.querySelector(".line-through")).toBeNull();
+    expect(rows[0]?.textContent).toContain("Completed");
+    expect(rows[1]?.textContent).toContain("Completed");
+    expect(rows[2]?.textContent).not.toContain("Completed");
     expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(1);
     expect(container.textContent).toContain("2 done · 1 to go");
   });
@@ -132,6 +133,7 @@ describe("the plan approval card", () => {
     });
     expect(container.textContent).toContain("Send the March invoice");
     expect(rows[2]?.querySelector("details")).toBeNull();
+    expect(container.textContent).not.toContain("Choosing the next step");
     for (const text of [
       "$42 to finance@example.com",
       "Click “Send now”",

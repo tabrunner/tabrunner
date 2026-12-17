@@ -64,8 +64,10 @@ export function RunStatus() {
     : !bridgeActive && boardRun
       ? boardRun.startedAt
       : null;
-  const running = liveStartedAt !== null;
-  const now = useNow(running);
+  const queued = useConversationStore((s) => s.queuedRun !== null);
+  const now = useNow(liveStartedAt !== null && !queued);
+  // While waiting for a slot, QueueCards owns the status and cancellation.
+  if (queued) return null;
   // Parked speaks "waiting": the armed approval card (panel memory, re-armed
   // on reconnect) or the board's mark (a run parked while this panel was away).
   // An unanswered ask_user ends the run — it joins here, never the working verb.
@@ -240,7 +242,7 @@ export function RunStatus() {
           copy of them 40px below is the clutter that made the ask hard to read.
           The band keeps what only it has — the amber status, the clock, Stop. */}
       {plan?.steps && !planInCard && !replanning && (
-        <PlanProgress key={plan.id} plan={plan} live parked={parked} />
+        <PlanProgress key={`${plan.id}:${parked}`} plan={plan} live parked={parked} />
       )}
       {/* What the run has spent (left) beside how full the chat is (right), one
           row, so the two numbers that look alike are read together: the spend
@@ -259,7 +261,7 @@ export function RunStatus() {
       {/* The working band is the one place the user watches while waiting —
           Claude Code's spinner-tip slot; idle/composer gets the same line. */}
       {!queueBusy && !awaiting && !plan && (
-        <TipLine className="text-brand-800/60 dark:text-brand-200/50" />
+        <TipLine className="text-neutral-600 dark:text-neutral-400" />
       )}
     </div>
   );

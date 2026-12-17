@@ -506,6 +506,10 @@ describe("action trail", () => {
         vi.advanceTimersByTime(1);
       });
       expect(status()).toBe("Choosing the next step · 3s");
+      await act(async () =>
+        useConversationStore.setState({ messages: [click, { ...click, id: "from-board" }] }),
+      );
+      expect(status()).toBe("Choosing the next step");
       await act(async () => useConversationStore.setState({ streamingText: "The answer" }));
       expect(status()).toBeUndefined();
     } finally {
