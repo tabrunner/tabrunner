@@ -10,7 +10,6 @@ const HOST_ID = "tabrunner-status-widget";
 const BASE: WidgetState = {
   mode: "ambient",
   task: "Summarize the thread",
-  queuedText: "",
   awaiting: false,
   awaitingText: "",
   hideLabel: "Hide",
@@ -18,6 +17,12 @@ const BASE: WidgetState = {
   hideHint: "Hide hint",
   expandHint: "Expand hint",
 };
+
+const SUMMARY = [
+  { label: "2 need you", attention: true },
+  { label: "3 running" },
+  { label: "1 queued" },
+];
 
 const SETTLED: Partial<WidgetState> = {
   settle: { ok: true, text: "Task finished", clearAfterMs: 6000 },
@@ -98,7 +103,7 @@ describe("status widget collapse", () => {
   it("a repaint keeps the collapsed state", () => {
     paint();
     parts().hide.click();
-    paint({ queuedText: "+1 queued" }); // board content changed — the worker re-injects
+    paint({ summary: SUMMARY }); // board content changed — the worker re-injects
 
     const { pill, mini } = parts();
     expect(visible(pill)).toBe(false);
@@ -129,8 +134,8 @@ describe("status widget collapse", () => {
     expect(document.getElementById(HOST_ID)).toBeNull();
   });
 
-  it("the pill's whole body opens the panel, and hide only hides", () => {
-    const sendMessage = vi.fn();
+  it("opens the chat or its list without sending the other action, and only hides on Hide", () => {
+    const sendMessage = vi.fn().mockResolvedValue(true);
     const chromeBackup = globalThis.chrome;
     (globalThis as Record<string, unknown>).chrome = {
       ...chromeBackup,
@@ -138,11 +143,28 @@ describe("status widget collapse", () => {
     };
     try {
       paint();
-      // Dot, name, task and queue count all sit inside the one open control —
-      // the pill is the target, not a small labeled button within it.
       expect(parts().open.textContent).toContain("Summarize the thread");
       parts().open.click();
-      expect(sendMessage).toHaveBeenCalledWith({ type: "tabrunner-mark", action: "open" });
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "tabrunner-mark",
+        action: "conversation",
+      });
+      paint({ summary: SUMMARY, awaiting: true });
+      const { open } = parts();
+      expect(open.textContent).not.toContain("Summarize the thread");
+      expect([...open.querySelectorAll(".summary span")].map((el) => el.textContent)).toEqual([
+        "2 need you",
+        "3 running",
+        "1 queued",
+      ]);
+      expect(open.querySelector(".attention")?.textContent).toBe("2 need you");
+      expect(open.querySelector(".dot")).toBeNull();
+      sendMessage.mockClear();
+      open.click();
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "tabrunner-mark",
+        action: "chats",
+      });
 
       // Hide is its sibling, not its child: hiding must never also jump you to
       // the panel (and a nested button would be invalid markup besides).
@@ -150,6 +172,24 @@ describe("status widget collapse", () => {
       parts().hide.click();
       expect(sendMessage).not.toHaveBeenCalled();
       expect(visible(parts().pill)).toBe(false);
+    } finally {
+      (globalThis as Record<string, unknown>).chrome = chromeBackup;
+    }
+  });
+
+  it("gives a way back if Chrome refuses to open the chat list", async () => {
+    const chromeBackup = globalThis.chrome;
+    (globalThis as Record<string, unknown>).chrome = {
+      ...chromeBackup,
+      runtime: { sendMessage: vi.fn().mockResolvedValue(false) },
+    };
+    try {
+      paint({ summary: SUMMARY, openFailedText: "Open from the toolbar" });
+      const { open } = parts();
+      open.click();
+      expect(open.disabled).toBe(true);
+      await vi.waitFor(() => expect(open.textContent).toContain("Open from the toolbar"));
+      expect(open.disabled).toBe(false);
     } finally {
       (globalThis as Record<string, unknown>).chrome = chromeBackup;
     }
@@ -272,11 +312,11 @@ describe("the settled receipt", () => {
     vi.useFakeTimers();
     paint(SETTLED);
     // The next run starts before the receipt's timer fires — its pill replaces it.
-    paint({ queuedText: "+1 queued" });
+    paint({ summary: SUMMARY });
 
     vi.advanceTimersByTime(6000);
     expect(document.getElementById(HOST_ID)).not.toBeNull();
-    expect(parts().open.textContent).toContain("Summarize the thread");
+    expect(parts().open.textContent).toContain("2 need you");
   });
 });
 

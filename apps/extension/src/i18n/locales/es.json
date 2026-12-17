@@ -617,13 +617,16 @@
     "empty": "El proveedor no informó del uso esta vez. Prueba Actualizar."
   },
   "sidepanel": {
-    "busyRunning": "Detén la tarea antes de cambiar de chat",
+    "busySending": "Espera a que termine el envío para cambiar de chat",
     "close": "Cerrar el panel (una tarea en curso continúa)"
   },
   "history": {
-    "title": "Historial",
+    "title": "Chats",
+    "back": "Volver al chat",
+    "loading": "Cargando chat…",
+    "loadFailed": "No se pudo abrir este chat. Cierra y vuelve a abrir el panel para intentarlo de nuevo.",
     "newChat": "Nuevo chat",
-    "untitled": "Tarea sin título",
+    "untitled": "Chat sin título",
     "drivenBy": "Controlada por {{agent}} vía MCP",
     "ranOnSchedule": "Ejecutado por programación, no iniciado por ti",
     "unknownAgent": "Un cliente MCP",
@@ -637,8 +640,8 @@
     "deleteTitle": "¿Eliminar este chat?",
     "deleteBody": "La transcripción se borra de este dispositivo y no se puede recuperar. Lo que TabRunner haya aprendido de ella queda en su memoria. Puedes borrarlo en Configuración.",
     "deleteScheduledBody": "Este es el chat de una tarea programada ({{recurrence}}), y su transcripción es lo que cada ejecución vuelve a leer. Eliminarlo también cancela la programación. Para detenerla un tiempo, pausa en Configuración.",
-    "emptyTitle": "Aquí todavía no hay nada",
-    "emptyBody": "Cada tarea que envías se guarda aquí. Abre una para volver a leer lo que pasó o elimina las que ya no necesites.",
+    "emptyTitle": "Aún no hay chats",
+    "emptyBody": "Tus chats aparecen aquí cuando envías el primer mensaje.",
     "emptyAction": "Empezar una tarea",
     "storedNote": "Guardado en este dispositivo · se conservan las 50 más recientes",
     "spentTip": "Gasto estimado en esta conversación, a los precios de lista del modelo"
@@ -1063,21 +1066,25 @@
   },
   "widget": {
     "hide": "Ocultar",
-    "openHint": "Sigue la ejecución (abre el panel junto a la página que TabRunner está usando)",
+    "openChat": "Abrir chat: {{title}}",
+    "openFailed": "Abre desde la barra del navegador",
     "hideHint": "Contraer a un punto. Haz clic en el punto para expandirlo de nuevo.",
     "expandHint": "Mostrar el widget de estado de TabRunner",
     "settledDone": "Tarea completada",
     "settledFailed": "La tarea falló",
     "settledHint": "Abrir TabRunner para ver el resultado",
     "dismiss": "Descartar",
-    "moreTasks_one": "+{{count}} tarea más",
-    "moreTasks_other": "+{{count}} tareas más"
+    "openChats": "Abrir chats: {{summary}}",
+    "needsYouCount_one": "{{count}} necesita tu atención",
+    "needsYouCount_other": "{{count}} necesitan tu atención",
+    "workingCount": "{{count}} en curso",
+    "queuedCount": "{{count}} en cola"
   },
   "board": {
-    "title": "Tareas",
-    "jump": "Mostrar la pestaña",
-    "stop": "Detener",
-    "cancel": "Cancelar"
+    "title": "Otros chats",
+    "needsYou": "Te necesita",
+    "working": "En curso",
+    "queued": "En cola · {{position}}"
   },
   "tips": {
     "label": "Consejo",
@@ -1090,8 +1097,8 @@
     "planApproval": "Desmarca un paso para que TabRunner te pida confirmación justo antes de hacerlo.",
     "planChanges": "Usa el menú de cada paso para pedir varios cambios en un solo mensaje.",
     "planExpand": "Pulsa E para abrir o cerrar los planes.",
-    "widget": "Haz clic en cualquier marca de TabRunner en la página para volver al panel.",
-    "board": "La tarea de otro chat aparece en Tareas, arriba. Abre su pestaña o detenla allí.",
+    "widget": "Pulsa el resumen del aviso flotante para elegir un chat.",
+    "board": "Pulsa el nombre en Otros chats para cambiar de chat. La tarea sigue en marcha.",
     "memory": "Revisa o borra lo que TabRunner ha aprendido en Configuración → Memoria.",
     "usage": "Con una suscripción, consulta el uso de 5 horas y semanal al final del selector de modelos.",
     "slashCommands": "Escribe / y una palabra que recuerdes. /cancel es /stop; /repeat es /loop.",

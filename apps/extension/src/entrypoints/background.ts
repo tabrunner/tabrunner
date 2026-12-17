@@ -28,6 +28,7 @@ import {
   setActiveConversation,
   watchConversations,
 } from "@/modules/conversation/conversations";
+import { conversationActivity } from "@/modules/conversation/activity";
 import { panelPorts } from "@/modules/conversation/panel-ports";
 import { TranscriptWriter } from "@/modules/conversation/transcript";
 import {
@@ -85,6 +86,8 @@ const compactions = new Map<string, AbortController>();
 let unseenFailure = false;
 /** The widget's current content — repaints after navigation read it. */
 let widgetState: WidgetState | null = null;
+// A pill click can open a panel that does not have a port yet.
+const openChatListOnHello = new Map<number, number>();
 /** Conversation id → title, kept fresh by the index watch — the ambient pill
  *  names the JOB (the conversation), not the latest message that steered it,
  *  which on a long thread reads as a random thing to have in the corner of
@@ -228,6 +231,9 @@ export default defineBackground(() => {
       switch (msg.type) {
         case "hello": {
           panelPorts.set(port, msg.windowId);
+          const deadline = openChatListOnHello.get(msg.windowId) ?? 0;
+          openChatListOnHello.delete(msg.windowId);
+          if (deadline > Date.now()) send(port, { type: "chat_list", open: true });
           break;
         }
 
@@ -282,9 +288,18 @@ export default defineBackground(() => {
           });
           if ("staleQuestion" in outcome) {
             await recordTaskCancellation(conversationId, runId);
-            send(port, { type: "error", message: i18n.t("errors.questionAlreadyAnswered") });
+            send(port, {
+              type: "error",
+              conversationId,
+              message: i18n.t("errors.questionAlreadyAnswered"),
+            });
           } else if ("queued" in outcome) {
-            send(port, { type: "run_queued", id: outcome.id, position: outcome.queued });
+            send(port, {
+              type: "run_queued",
+              conversationId,
+              id: outcome.id,
+              position: outcome.queued,
+            });
           }
           break;
         }
@@ -367,34 +382,18 @@ export default defineBackground(() => {
           // Answer fresh on connect — the broadcast may have happened while the
           // panel was closed, and stale state must never read as "browser idle".
           send(port, { type: "run_active", active: getBridge()?.activity ?? [] });
-          // A panel that reopened mid-run missed the driving event the run fired
-          // at start, so its live band had no tab chip and no way back to the
-          // page. Re-send it from the board: the band is then whole either way,
-          // which is what lets the run strip stop repeating it.
-          await sendDrivingTo(port, msg.conversationId);
-          // On reconnect the board may not have changed. Re-send the exact
-          // pending request, stamped in case the panel switched during the lookup.
-          const showing = msg.conversationId ?? (await getActiveId());
-          const parked = showing ? getActiveRun(showing) : null;
-          if (parked?.owner === "panel" && showing === parked.conversationId) {
-            if (parked.planApproval) {
-              send(port, {
-                type: "plan_approval",
-                conversationId: parked.conversationId,
-                ...parked.planApproval.ask,
-              });
+          const conversationId = msg.conversationId ?? (await getActiveId());
+          if (!conversationId) break;
+          // Every reply about a chat carries its id. The panel may already be
+          // somewhere else by the time Chrome returns the driven tab.
+          await sendDrivingTo(port, conversationId);
+          const run = getActiveRun(conversationId);
+          if (run?.owner === "panel") {
+            if (run.planApproval) {
+              send(port, { type: "plan_approval", conversationId, ...run.planApproval.ask });
             }
-            // What the run has spent so far. A panel that opened mid-run — the
-            // pill's click, the notification's — has seen no deltas, so without
-            // this its gauge falls back to the number the LAST run stamped on
-            // the conversation and reports a fresh run as nearly full.
-            send(port, { type: "usage", ...parked.usage });
-            // Same reason: the queue is the worker's, its cards are the
-            // panel's. Without this the steers still land while the composer
-            // shows nothing to cancel.
-            if (parked.injectedQueue.length > 0) {
-              send(port, { type: "queued_steers", items: [...parked.injectedQueue] });
-            }
+            send(port, { type: "usage", conversationId, ...run.usage });
+            send(port, { type: "queued_steers", conversationId, items: [...run.injectedQueue] });
           }
           break;
         }
@@ -421,6 +420,7 @@ export default defineBackground(() => {
           ) {
             send(port, {
               type: "compact_failed",
+              conversationId,
               message: i18n.t("commands.compact.busy"),
               nothing: true,
             });
@@ -453,6 +453,7 @@ export default defineBackground(() => {
             else
               send(port, {
                 type: "compact_failed",
+                conversationId,
                 message: i18n.t("commands.compact.nothing"),
                 nothing: true,
               });
@@ -465,12 +466,13 @@ export default defineBackground(() => {
               log.info("compact cancelled");
               send(port, {
                 type: "compact_failed",
+                conversationId,
                 message: i18n.t("commands.compact.cancelled"),
                 nothing: true,
               });
             } else {
               log.warn("compact failed:", message);
-              send(port, { type: "compact_failed", message });
+              send(port, { type: "compact_failed", conversationId, message });
             }
           } finally {
             // Only if it is still ours: a newer fold on this thread owns the slot.
@@ -507,7 +509,7 @@ export default defineBackground(() => {
   // A click on either on-page mark — the floating pill or the driven tab's
   // badge — posted from the page's isolated world ("hide" collapses the pill
   // in-page and never reaches the worker).
-  chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
+  chrome.runtime.onMessage.addListener((msg: unknown, sender, reply) => {
     const m = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>) : null;
     // Settings' "Run now". Runs live in the worker — the options page is a
     // separate context with no run slot, no driver and no board, so the button
@@ -525,7 +527,27 @@ export default defineBackground(() => {
       if (run?.owner === "schedule") haltRun(run);
       return;
     }
-    if (m?.type !== "tabrunner-mark" || m.action !== "open") return;
+    if (m?.type !== "tabrunner-mark") return;
+    if (m.action === "chats" || m.action === "conversation") {
+      const windowId = sender.tab?.windowId;
+      if (windowId === undefined) return;
+      // Open on this click, before any await, or Chrome loses its user gesture.
+      const opened = openPanelIn({ windowId });
+      const showList = m.action === "chats";
+      const panel = [...panelPorts].find(([, id]) => id === windowId)?.[0];
+      if (!showList) {
+        const lead = conversationActivity(currentBoard()).values().next().value;
+        if (lead) void setActiveConversation(lead.id);
+      }
+      if (panel) send(panel, { type: "chat_list", open: showList });
+      else if (showList) openChatListOnHello.set(windowId, Date.now() + 30_000);
+      void opened.then((ok) => {
+        if (!ok) openChatListOnHello.delete(windowId);
+        reply(ok);
+      });
+      return true;
+    }
+    if (m.action !== "open") return;
     // Land on the work, not on whatever conversation happens to be active —
     // including the question a run just ended on.
     const board = currentBoard();
@@ -636,14 +658,14 @@ function broadcast(conversationId: string, event: Event) {
  * panel's own open conversation: the chip belongs to the band, and the band
  * only speaks for the thread on screen.
  */
-async function sendDrivingTo(port: chrome.runtime.Port, showing?: string): Promise<void> {
-  const conversationId = showing ?? (await getActiveId());
+async function sendDrivingTo(port: chrome.runtime.Port, conversationId: string): Promise<void> {
   const running = currentBoard().running.find((run) => run.conversationId === conversationId);
   if (!running || running.tabId === undefined) return;
   try {
     const tab = await chrome.tabs.get(running.tabId);
     send(port, {
       type: "driving",
+      conversationId,
       tabId: running.tabId,
       windowId: tab.windowId,
       title: tab.title ?? "",
@@ -662,51 +684,52 @@ function repaintWidget(board: RunBoard): void {
   void widgetHidden.get().then((hidden) => syncStatusWidget(hidden ? null : widgetState));
 }
 
-/** The widget's content for a board — null when there is nothing to report.
- *  With only a queue (e.g. waiting behind a direct session) the first waiter
- *  leads the pill. An unanswered question outlives its run: the slot is free,
- *  but the answer is still owed, so the pill stays up awaiting — dispatch-and-
- *  forget must never swallow the one thing the user has to say. */
+/** The same conversations, in the same order, as the panel's quick links. */
 function boardToWidget(board: RunBoard): WidgetState | null {
-  const lead = board.running[0] ?? board.queue[0];
-  const pending = board.pendingQuestions[0];
-  if (!lead) {
-    if (!pending) return null;
-    return {
-      mode: "ambient",
-      // The question itself leads — it is the ask, more informative than a
-      // generic "waiting" line. The "?" badge carries the blocked state.
-      task: truncate(pending.question, 120),
-      queuedText: "",
-      awaiting: true,
-      awaitingText: "",
-      hideLabel: i18n.t("widget.hide"),
-      openHint: i18n.t("widget.openHint"),
-      hideHint: i18n.t("widget.hideHint"),
-      expandHint: i18n.t("widget.expandHint"),
-    };
-  }
-  const extra = board.running.length + board.queue.length + board.pendingQuestions.length - 1;
-  const parked = board.running[0]?.awaiting === true;
-  // The headline is the conversation — the job's name — with the steering
-  // message kept for the tooltip; when no title is known yet, the excerpt
-  // leads as it always did.
-  const excerpt = truncate(lead.task, 120);
-  const title = conversationTitles.get(lead.conversationId);
-  const headline = title ?? excerpt;
-  return {
-    mode: "ambient",
-    task: headline,
-    ...(title !== undefined && title !== excerpt ? { taskTip: excerpt } : {}),
-    queuedText: extra > 0 ? i18n.t("widget.moreTasks", { count: extra }) : "",
-    awaiting: parked,
-    // A parked run's headline can't say the run is blocked on you — swap the
-    // text for the state (the tooltip keeps the identity).
-    awaitingText: parked ? i18n.t("run.awaitingApproval") : "",
+  const activities = conversationActivity(board);
+  const lead = activities.values().next().value;
+  if (!lead) return null;
+  const common = {
+    mode: "ambient" as const,
+    openFailedText: i18n.t("widget.openFailed"),
+    awaiting: lead.state === "needsYou",
     hideLabel: i18n.t("widget.hide"),
-    openHint: i18n.t("widget.openHint"),
     hideHint: i18n.t("widget.hideHint"),
     expandHint: i18n.t("widget.expandHint"),
+  };
+  if (activities.size > 1) {
+    const counts = { needsYou: 0, working: 0, queued: 0 };
+    for (const { state } of activities.values()) counts[state]++;
+    const summary = [];
+    if (counts.needsYou) {
+      summary.push({
+        label: i18n.t("widget.needsYouCount", { count: counts.needsYou }),
+        attention: true,
+      });
+    }
+    if (counts.working)
+      summary.push({ label: i18n.t("widget.workingCount", { count: counts.working }) });
+    if (counts.queued)
+      summary.push({ label: i18n.t("widget.queuedCount", { count: counts.queued }) });
+    return {
+      ...common,
+      task: "",
+      awaitingText: "",
+      summary,
+      openHint: i18n.t("widget.openChats", {
+        summary: summary.map(({ label }) => label).join(", "),
+      }),
+    };
+  }
+  const excerpt = truncate(lead.task, 120);
+  const title = conversationTitles.get(lead.id) || excerpt;
+  return {
+    ...common,
+    task: title,
+    ...(title !== excerpt ? { taskTip: excerpt } : {}),
+    awaitingText:
+      lead.state === "queued" ? i18n.t("board.queued", { position: lead.position }) : "",
+    openHint: i18n.t("widget.openChat", { title }),
   };
 }
 
@@ -904,10 +927,14 @@ function notifyParkedRun(): void {
  * panel that stayed shut, not a failure worth an uncaught stack in the console
  * of a click that otherwise did its job.
  */
-function openPanelIn(where: { tabId: number } | { windowId: number }): Promise<void> {
-  return chrome.sidePanel.open(where).catch((e: unknown) => {
-    log.debug("panel open skipped:", e instanceof Error ? e.message : String(e));
-  });
+function openPanelIn(where: { tabId: number } | { windowId: number }): Promise<boolean> {
+  return chrome.sidePanel.open(where).then(
+    () => true,
+    (e: unknown) => {
+      log.debug("panel open skipped:", e instanceof Error ? e.message : String(e));
+      return false;
+    },
+  );
 }
 
 // Notification click opens the panel at the right conversation so the user can

@@ -56,8 +56,34 @@ const planDraftSlot = (windowId: number) =>
     fallback: null,
   });
 
-export interface ConversationState {
+interface Attachment {
+  token: string;
+  dataUrl: string;
+}
+
+interface ComposerDraft {
+  draft: string;
+  pastedTexts: PastedText[];
+  attachments: Attachment[];
+  collapseDisabled: boolean;
+  draftEngine: ConversationEngine | null;
+}
+
+const emptyDraft: ComposerDraft = {
+  draft: "",
+  pastedTexts: [],
+  attachments: [],
+  collapseDisabled: false,
+  draftEngine: null,
+};
+
+export interface ConversationState extends ComposerDraft {
   messages: Message[];
+  /** Keep the destination fixed until a submitted message has been saved. */
+  sending: boolean;
+  transcriptLoading: boolean;
+  chatListOpen: boolean;
+  setChatListOpen: (open: boolean) => void;
   /** Stored transcripts, most recently touched first — powers the history list */
   conversations: ConversationMeta[];
   /** Open conversation; null until the first message of a fresh one is stored */
@@ -122,12 +148,6 @@ export interface ConversationState {
   queued: { id: string; text: string }[];
   /** Joined queued text waiting to auto-run once the current run fully unwinds (a stop redirect). */
   pendingSend: string | null;
-  /** The composer's text, so a recalled queue or an ending run can hand text back to it. */
-  draft: string;
-  /** Collapsed pastes — token in the input, content spliced back in on send. */
-  pastedTexts: PastedText[];
-  /** This draft already folded a paste (or lost one) — every later paste lands inline. */
-  collapseDisabled: boolean;
   /** The tab the current run is driving; null when idle. */
   drivingTab: DrivingPayload | null;
   /** An external client working in the browser (a bridge run or direct session) */
@@ -145,12 +165,6 @@ export interface ConversationState {
    *  the transcript a live run is still writing. The composer card is its
    *  receipt; the drain fires it the moment nothing here is running. */
   deferred: { name: string; run: () => void } | null;
-  /**
-   * A pick made before this conversation exists. The panel's fresh thread has
-   * no id until its first message lands, so a "this chat only" pick has nothing
-   * to pin to yet — it waits here and is written the moment the thread is born.
-   */
-  draftEngine: ConversationEngine | null;
   /** The conversation's full token usage — everything its runs have spent,
    *  less what folds freed — straight from the worker's usage events. Always at
    *  least the run band's own total: the thread's number can never read
@@ -172,9 +186,7 @@ export interface ConversationState {
   cancelCompact: () => void;
   /**
    * Land on a conversation somebody else opened — the shared slot moved. Same
-   * switch as `openConversation` without the write that caused it; the composer
-   * survives, because another window changing the subject must not eat a half
-   * typed message.
+   * switch as `openConversation` without the write that caused it.
    */
   followActive: (id: string | null) => void;
   /** Park a command until nothing is running here (see `deferred`). */
@@ -183,10 +195,7 @@ export interface ConversationState {
   cancelDeferred: () => void;
   queueMessage: (text: string) => void;
   unqueueMessage: (id: string) => void;
-  /** Cancel this panel's still-waiting queued run. */
   cancelQueuedRun: () => void;
-  /** Cancel any panel-owned waiting run — the run board's per-row cancel. */
-  cancelQueuedById: (id: string) => void;
   /** ↑-arrow recall: the whole queue comes back to the composer as one draft. */
   recallQueued: () => void;
   /**
@@ -201,6 +210,8 @@ export interface ConversationState {
    */
   setEngine: (patch: Partial<ConversationEngine>, thisChatOnly?: boolean) => void;
   setDraft: (text: string) => void;
+  addAttachments: (id: string | null, attachments: Attachment[]) => void;
+  setAttachments: (attachments: Attachment[]) => void;
   setRunMode: (target: RunMode) => void;
   /** Stash a collapsed paste's content behind its token. */
   addPastedText: (entry: PastedText) => void;
@@ -208,7 +219,6 @@ export interface ConversationState {
   clearPastedTexts: () => void;
   retry: () => void;
   stop: () => void;
-  stopRunById: (runId: string) => void;
   /** Answer a parked plan prompt — the loop resumes on approve, unwinds on reject. */
   /** `allowSite` also stops asking about the card's site for the rest of the task. */
   approvePlan: (allowSite?: boolean) => void;
@@ -261,6 +271,14 @@ export function boardQuestionHere(
   return s.board.pendingQuestions.find((question) => question.conversationId === s.activeId);
 }
 
+export function boardQueueHere(s: ConversationState): RunBoard["queue"][number] | undefined {
+  return s.board.queue.find((run) => run.conversationId === s.activeId);
+}
+
+export function navigationBusy(s: ConversationState): boolean {
+  return s.sending || s.pendingSend !== null || s.planAnswerPending;
+}
+
 export function bridgeRunHere(s: ConversationState): BridgeActive | undefined {
   return s.bridgeActive.find((run) => run.conversationId === s.activeId);
 }
@@ -284,18 +302,6 @@ let unwatchConversations: (() => void) | null = null;
 /** Storage watch on the run board — the widget's state, mirrored here. */
 let unwatchBoard: (() => void) | null = null;
 let unwatchActive: (() => void) | null = null;
-/** A send between "the user pressed Enter" and "the message is stored". The
- *  follow stands aside for it: the send resolves the thread it lands in from
- *  what this panel shows, and another window moving that out from under it
- *  would file the message under the thread the user just left.
- *
- *  Also half of the one reader rule in this file — ownsLiveView(), below —
- *  which is the canonical description of it: any storage-backed repaint of
- *  `messages` defers while this panel holds the live view. It matters because
- *  the stop-redirect handoff lives entirely inside a `sending` flight: settled
- *  to idle, slot releasing, the redirected message painted but not yet
- *  stored — the exact rows a racing refetch would wipe. */
-let sending = false;
 /** The user flipped the run mode already — the stored read must not land on
  *  top of a choice made while it was still in flight. */
 let runModeTouched = false;
@@ -431,6 +437,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
   let draftSlot: Promise<ReturnType<typeof planDraftSlot> | undefined> | undefined;
   let settledPlanId: string | undefined;
 
+  type ParkedDraft = ComposerDraft & Pick<ConversationState, "queued" | "deferred">;
+  const savedDrafts = new Map<string | null, ParkedDraft>();
+  const blankParkedDraft: ParkedDraft = { ...emptyDraft, queued: [], deferred: null };
+  let conversationRead = 0;
+
   const savePlanDraft = () => {
     const { planApproval, draft, pastedTexts } = get();
     if (!planApproval) return;
@@ -511,10 +522,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     recording: false,
     queued: [],
     pendingSend: null,
-    draftEngine: null,
-    draft: "",
-    pastedTexts: [],
-    collapseDisabled: false,
+    ...emptyDraft,
+    queuedRun: null,
     drivingTab: null,
     // A deferral is scoped to the conversation it was typed in — /compact folds
     // whatever is open when it fires, so it must not survive a switch.
@@ -644,7 +653,15 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    */
   const drainDeferred = () => {
     const s = get();
-    if (!s.deferred || runsHere(s) || s.pendingSend !== null || s.queuedRun || sending) return;
+    if (
+      !s.deferred ||
+      runsHere(s) ||
+      s.pendingSend !== null ||
+      s.queuedRun ||
+      boardQueueHere(s) ||
+      s.sending
+    )
+      return;
     const { run } = s.deferred;
     set({ deferred: null });
     run();
@@ -739,7 +756,10 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * over an owned view would erase rows the panel holds that storage has
    * never heard of.
    */
-  const ownsLiveView = (): boolean => get().status === "running" || sending;
+  const ownsLiveView = (): boolean => {
+    const s = get();
+    return s.status === "running" || s.sending || s.transcriptLoading;
+  };
 
   /**
    * Send a task. It is stamped with the panel's active tab — the tab the run
@@ -748,7 +768,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    * the pending send fires from the done handler.
    */
   const sendTask = async (task: string, images?: string[], askedBy?: string) => {
-    if (get().pendingSend !== null) return;
+    if (get().sending || get().pendingSend !== null || get().transcriptLoading) return;
     // A run in flight steers instead (ChatInput routes there) — but when our
     // own submission is only waiting in the queue, a new one joins the line.
     if (get().status === "running" && !get().queuedRun) return;
@@ -764,7 +784,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     // query below is an await, and a slot moved in another window during it
     // would file the user's message under the thread they just left — the
     // "conversation switched itself" bug, now remotely triggerable.
-    sending = true;
+    set({ sending: true });
     const questionRunId = askedBy ?? boardQuestionHere(get())?.runId;
     // The message is anchored to the tab it was sent from — the run adopts that
     // same tab in either mode. The panel queries its own window here (the
@@ -798,7 +818,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     } finally {
       // Every caller is fire-and-forget, so a rejected store would otherwise
       // leave the latch stuck and ownLiveView() would defer refetches forever.
-      sending = false;
+      set({ sending: false });
     }
     // The panel stays up through the plan: a background run's FIRST act is to
     // read the page and ask you to approve what it intends to do, and closing
@@ -1157,8 +1177,26 @@ export const useConversationStore = create<ConversationState>((set, get) => {
    *    would double up.
    */
   const handleMessage = (msg: PanelMessage) => {
+    if (msg.type === "chat_list") {
+      cancelPanelClose();
+      set({ chatListOpen: msg.open });
+      return;
+    }
     const { conversationId, ...event } = msg;
-    if (conversationId !== undefined && conversationId !== get().activeId) return;
+    if (conversationId !== undefined && conversationId !== get().activeId) {
+      const saved = savedDrafts.get(conversationId);
+      if (saved?.queued.length) {
+        if (event.type === "injected") saved.queued = saved.queued.filter((q) => q.id !== event.id);
+        else if (event.type === "queued_steers") saved.queued = event.items;
+        else if (event.type === "done" || event.type === "error") {
+          saved.draft = [saved.draft.trimEnd(), ...saved.queued.map((q) => q.text)]
+            .filter(Boolean)
+            .join("\n");
+          saved.queued = [];
+        }
+      }
+      return;
+    }
     if (
       event.type === "plan_answered" &&
       (!event.requestId ||
@@ -1393,82 +1431,77 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     }
   };
 
-  /**
-   * Point the panel at a thread. Three callers reach this — the user opening
-   * one, the user starting a fresh one, and another window doing either — and
-   * they must land identically, or two panels on the same conversation would
-   * hold different state for it.
-   *
-   * `keepComposer` is the whole difference between a switch the user made and
-   * one made for them: see `followActive`. Everything else a switch clears is
-   * `resetRun`'s list.
-   */
-  const showConversation = (id: string | null, keepComposer = false) => {
-    const { draft, pastedTexts, collapseDisabled, planApproval } = get();
+  /** Switch the view, not the run. Unsent work stays in its own chat. */
+  const showConversation = (id: string | null) => {
+    const {
+      activeId,
+      draft,
+      pastedTexts,
+      attachments,
+      collapseDisabled,
+      draftEngine,
+      planApproval,
+      queued,
+      deferred,
+    } = get();
+    savedDrafts.set(activeId, {
+      // Reviews already have a draft keyed by the request, not the chat.
+      ...(planApproval
+        ? emptyDraft
+        : { draft, pastedTexts, attachments, collapseDisabled, draftEngine }),
+      queued,
+      deferred,
+    });
+    const saved = savedDrafts.get(id);
+    savedDrafts.delete(id);
+    const read = ++conversationRead;
+    cancelPanelClose();
+    lastAssistantId = undefined;
+    resumeAfterCompact = null;
     set({
       ...resetRun(),
-      // A revision belongs to one request. It comes back with that request,
-      // never as a draft reply in a different conversation.
-      ...(keepComposer && !planApproval ? { draft, pastedTexts, collapseDisabled } : {}),
+      ...saved,
       messages: [],
       activeId: id,
+      transcriptLoading: id !== null,
     });
-    // A fresh chat has nothing to ask about, and asking anyway would be worse
-    // than useless: with no id the worker falls back to the shared slot, which
-    // the `setActiveConversation(null)` behind this has not necessarily cleared
-    // yet — so the answer could arm a plan card for the thread just left.
     if (id === null) return;
-    // Named, not left to the slot: the driven-tab chip re-arms only on a fresh
-    // query (the plan card comes off the board above), so without this,
-    // switching back to a run in flight shows no tab chip — and typed text
-    // would queue behind a run that cannot move. The id rides along because
-    // with a panel open in every window, the slot can be pointed somewhere
-    // else between the write behind this and the worker reading it.
     reconcileParkedAsks(get().board);
-    post({ type: "query_run", conversationId: id });
-    void getMessages(id).then((messages) => {
-      // A switch that raced this read wins — never paint a stale transcript.
-      if (get().activeId === id) set({ messages: capMessages(messages) });
-    });
+    const running = boardRunHere(get());
+    if (running) set({ runStartedAt: running.startedAt, recording: running.recording === true });
+    void getMessages(id).then(
+      (messages) => {
+        if (read !== conversationRead || get().activeId !== id) return;
+        // Preserve new events that arrived while storage was reading.
+        set((s) => ({
+          messages: capMessages([...messages, ...s.messages]),
+          transcriptLoading: false,
+        }));
+        post({ type: "query_run", conversationId: id });
+        drainDeferred();
+      },
+      () => {
+        if (read !== conversationRead || get().activeId !== id) return;
+        set({ transcriptLoading: false });
+        pushDisplay(makeMsg("error", i18n.t("history.loadFailed")));
+        post({ type: "query_run", conversationId: id });
+      },
+    );
   };
 
   return {
+    ...resetRun(),
     messages: [],
     conversations: [],
     activeId: null,
-    activeRunId: null,
     hydrated: false,
-    status: "idle",
-    streamingText: "",
-    reasoningText: "",
-    reasoningStartedAt: null,
-    usage: { input: 0, output: 0 },
-    usageFromLiveRun: false,
-    runStartedAt: null,
-    runEndedAt: null,
-    runStopped: false,
-    replanning: false,
-    lastRun: null,
+    transcriptLoading: false,
+    sending: false,
+    chatListOpen: false,
+    setChatListOpen: (chatListOpen) => set({ chatListOpen }),
     runMode: runModePref.fallback,
-    pendingStepId: null,
-    planMsgId: null,
-    ...noPlanAsk,
-    elicitation: null,
-    planApproved: false,
-    recording: false,
-    queued: [],
-    pendingSend: null,
-    draft: "",
-    pastedTexts: [],
-    collapseDisabled: false,
-    drivingTab: null,
     bridgeActive: [],
     board: runBoardItem.fallback,
-    queuedRun: null,
-    compactingSince: null,
-    deferred: null,
-    draftEngine: null,
-    contextTokens: 0,
 
     connect: () => {
       if (port) return;
@@ -1528,7 +1561,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         // this conversation moves it the same way (running → pendingQuestion).
         const activeId = get().activeId;
         if (!activeId) return;
-        const wasHere = prev.running.some((run) => run.conversationId === activeId);
+        const wasHere = [...prev.running, ...prev.queue].some(
+          (run) => run.conversationId === activeId,
+        );
         const isHere =
           board.running.some((run) => run.conversationId === activeId) ||
           board.pendingQuestions.some((question) => question.conversationId === activeId);
@@ -1576,6 +1611,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
             // parked HERE" are on hand. Whichever load resolves second arms the
             // card.
             reconcileParkedAsks(get().board);
+            if (activeId) post({ type: "query_run", conversationId: activeId });
             return;
           }
           set({ hydrated: true });
@@ -1590,6 +1626,8 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     },
 
     disconnect: () => {
+      conversationRead++;
+      savedDrafts.clear();
       settledPlanId = undefined;
       if (get().planAnswerPending) set({ planAnswerPending: false, planAnswerFailed: true });
       unwatchConversations?.();
@@ -1675,16 +1713,14 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     cancelDeferred: () => set({ deferred: null }),
 
     cancelQueuedRun: () => {
-      const queued = get().queuedRun;
-      if (!queued) return;
-      post({ type: "cancel_queued", id: queued.id });
+      const local = get().queuedRun;
+      const queued = local ?? boardQueueHere(get());
+      if (!queued || ("owner" in queued && queued.owner === "bridge")) return;
+      if (!post({ type: "cancel_queued", id: queued.id }) || !local) return;
       // Optimistic settle — if the run raced ahead and started, its events
       // land next and the store recovers through them.
       settleRun("idle");
     },
-
-    // The run board's per-row cancel — the worker validates it is a panel entry.
-    cancelQueuedById: (id) => post({ type: "cancel_queued", id }),
 
     queueMessage: (text) => {
       const runId = currentRunId();
@@ -1761,6 +1797,18 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       });
       savePlanDraft();
     },
+    addAttachments: (id, added) => {
+      const append = (s: ComposerDraft) => ({
+        attachments: [...s.attachments, ...added],
+        draft: [s.draft.trimEnd(), ...added.map((a) => a.token)].filter(Boolean).join(" "),
+      });
+      if (get().activeId === id) set(append(get()));
+      else {
+        const saved = savedDrafts.get(id) ?? blankParkedDraft;
+        savedDrafts.set(id, { ...saved, ...append(saved) });
+      }
+    },
+    setAttachments: (attachments) => set({ attachments }),
     // Folding disarms the fold: the note is a surprise the first time and an
     // obstacle after that. You have seen what a long paste does, so the second
     // one in the same draft is deliberate — it lands in full, and the note
@@ -1795,8 +1843,6 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // back the page it was working, and the run puts it up again.
       startRun(p, conversationId, target.task, target.images, target.url);
     },
-
-    stopRunById: (runId) => post({ type: "stop", runId }),
 
     stop: () => {
       const runId = currentRunId();
@@ -1857,23 +1903,18 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     },
 
     newConversation: () => {
+      if (navigationBusy(get()) || get().activeId === null) return;
       void setActiveConversation(null);
       showConversation(null);
     },
 
     followActive: (id) => {
-      // Someone else opened this — a click in another window, a notification, a
-      // pill on the page. Same switch as opening it here, minus the slot write
-      // that caused it, and minus the composer: losing half a typed message
-      // because another window changed the subject is worse than a draft that
-      // outlives the thread it was started on. `sending` holds it off entirely
-      // (see the flag) — that window is where a moved slot does real damage.
-      if (sending || get().activeId === id) return;
-      showConversation(id, true);
+      // Another panel, a notification or the on-page widget moved the slot.
+      if (!navigationBusy(get()) && get().activeId !== id) showConversation(id);
     },
 
     openConversation: (id) => {
-      if (get().activeId === id) return;
+      if (navigationBusy(get()) || get().activeId === id) return;
       void setActiveConversation(id);
       showConversation(id);
     },
@@ -1885,11 +1926,14 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     },
 
     removeConversation: (id) => {
+      savedDrafts.delete(id);
       void deleteConversation(id);
       set((st) => ({
         conversations: st.conversations.filter((c) => c.id !== id),
         // Deleting the open one drops you into a fresh transcript, not a void.
-        ...(st.activeId === id ? { ...resetRun(), messages: [], activeId: null } : {}),
+        ...(st.activeId === id
+          ? { ...resetRun(), messages: [], activeId: null, transcriptLoading: false }
+          : {}),
       }));
     },
   };

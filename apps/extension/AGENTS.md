@@ -2,6 +2,7 @@
 
 Provider-agnostic Chromium extension. The model drives the user's existing browser sessions.
 Read the root [workspace guide](../../AGENTS.md) for shared commands and release rules.
+Read [DESIGN.md](DESIGN.md) before changing the panel or settings.
 
 ## Commands
 
@@ -251,7 +252,7 @@ command. A panel that did not dispatch the run **adopts** the stream (panel-owne
 only: a schedule or bridge run sends a panel nothing and follows through the transcript
 refetch, which adopting would switch off). What stays per-window is what belongs to the
 window: the composer draft, `lastRun` — which is how "did THIS panel dispatch the run in
-flight" gets answered, and therefore which one auto-closes on walk-away — and scroll.
+flight" gets answered, and therefore which one auto-closes on walk-away — and scroll. Drafts stay with their own conversation when the panel follows a switch.
 
 Conversations: a `conversations` metadata index + one `conversation:<id>` key per transcript;
 writes are serialized on one promise chain; the transcript is the model's per-conversation

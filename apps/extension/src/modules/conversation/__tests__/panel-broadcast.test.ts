@@ -87,7 +87,11 @@ beforeEach(async () => {
     planApproval: null,
     planAnswerPending: false,
     planAnswerFailed: false,
+    pendingSend: null,
+    queued: [],
+    queuedRun: null,
     draft: "",
+    attachments: [],
     board: { running: [], pendingQuestions: [], queue: [] },
   });
   useConversationStore.getState().connect();
@@ -245,7 +249,7 @@ describe("run-targeted controls", () => {
 });
 
 describe("following the conversation another window opened", () => {
-  it("lands on it and asks what is live there", () => {
+  it("lands on it and asks what is live there", async () => {
     useConversationStore.setState({
       messages: [{ id: "m", role: "user", content: "old", timestamp: 0 }],
     });
@@ -256,10 +260,12 @@ describe("following the conversation another window opened", () => {
     const s = useConversationStore.getState();
     expect(s.activeId).toBe("c9");
     expect(s.messages).toEqual([]);
-    expect(port.fake.postMessage).toHaveBeenCalledWith({
-      type: "query_run",
-      conversationId: "c9",
-    });
+    await vi.waitFor(() =>
+      expect(port.fake.postMessage).toHaveBeenCalledWith({
+        type: "query_run",
+        conversationId: "c9",
+      }),
+    );
   });
 
   it("asks nothing when the other window opened a chat that does not exist yet", () => {
@@ -275,17 +281,39 @@ describe("following the conversation another window opened", () => {
     );
   });
 
-  it("keeps the half-typed message — another window changed the subject, not the user", () => {
+  it("keeps the half-typed message in its own chat when another window changes the subject", () => {
     useConversationStore.setState({ draft: "check the invoice tot", collapseDisabled: true });
 
     useConversationStore.getState().followActive("c9");
 
     const s = useConversationStore.getState();
-    expect(s.draft).toBe("check the invoice tot");
-    expect(s.collapseDisabled).toBe(true);
+    expect(s.draft).toBe("");
+    expect(s.collapseDisabled).toBe(false);
+    s.followActive("c1");
+    expect(useConversationStore.getState().draft).toBe("check the invoice tot");
+    expect(useConversationStore.getState().collapseDisabled).toBe(true);
     // Everything a switch DOES reset still resets.
     expect(s.planApproval).toBeNull();
     expect(s.status).toBe("idle");
+  });
+
+  it("keeps an image paste and ignores a late run reply after switching to another chat", () => {
+    const s = useConversationStore.getState();
+    const image = { token: "[Image #1]", dataUrl: "data:image/png;base64,AA==" };
+    s.openConversation("c9");
+    s.addAttachments("c1", [image]); // The paste finished encoding after the click.
+    port.fireMessage({ type: "run_queued", id: "wait", position: 1, conversationId: "c1" });
+    expect(useConversationStore.getState()).toMatchObject({
+      activeId: "c9",
+      draft: "",
+      attachments: [],
+      queuedRun: null,
+    });
+    s.openConversation("c1");
+    expect(useConversationStore.getState()).toMatchObject({
+      draft: image.token,
+      attachments: [image],
+    });
   });
 
   it("stands aside while a send is in flight", async () => {

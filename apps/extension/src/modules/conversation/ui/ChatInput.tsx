@@ -30,12 +30,6 @@ import { skillsItem } from "@/modules/skills/store";
 /** The review card submits this form so pasted notes and keyboard sends use one path. */
 export const COMPOSER_ID = "chat-composer";
 
-interface Attachment {
-  /** The "[Image #1]" token that stands in for this image inside the task text. */
-  token: string;
-  dataUrl: string;
-}
-
 /** The send glyph — arrow up, the agentic-composer idiom. */
 function SendIcon() {
   return (
@@ -61,7 +55,8 @@ export function ChatInput() {
   // straight into the composer, no effect needed to ferry it over.
   const text = useConversationStore((s) => s.draft);
   const setText = useConversationStore((s) => s.setDraft);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const attachments = useConversationStore((s) => s.attachments);
+  const setAttachments = useConversationStore((s) => s.setAttachments);
   const [attachError, setAttachError] = useState<string | null>(null);
   const status = useConversationStore((s) => s.status);
   const messages = useConversationStore((s) => s.messages);
@@ -260,6 +255,11 @@ export function ChatInput() {
         return;
       }
       setAttachError(null);
+      const { activeId, addAttachments } = useConversationStore.getState();
+      imageCount.current = Math.max(
+        imageCount.current,
+        ...attachments.map((a) => Number(a.token.match(/\d+/)?.[0] ?? 0)),
+      );
       try {
         // Tokens number in paste order (assigned before the first await); the
         // downscale/encode work itself races — an N-image paste is not N× slower.
@@ -269,16 +269,10 @@ export function ChatInput() {
             dataUrl: await toAttachment(file),
           })),
         );
-        setAttachments((prev) => [...prev, ...added]);
-        // The draft as it is NOW, not as it was when the paste fired: the encode
-        // above is async, so `text` here is a closure from before it. Writing
-        // that back would swallow whatever was typed while it ran — and, on a
-        // second image pasted into the same render, drop the first one's token,
-        // which is what decides whether that image is sent at all (see submit).
-        const draft = useConversationStore.getState().draft;
-        setText([draft.trimEnd(), ...added.map((a) => a.token)].filter(Boolean).join(" "));
+        addAttachments(activeId, added);
       } catch {
-        setAttachError(t("chat.attachFailed"));
+        if (useConversationStore.getState().activeId === activeId)
+          setAttachError(t("chat.attachFailed"));
       }
       return;
     }
@@ -317,7 +311,7 @@ export function ChatInput() {
   };
 
   const removeAttachment = (token: string) => {
-    setAttachments((prev) => prev.filter((a) => a.token !== token));
+    setAttachments(attachments.filter((a) => a.token !== token));
     setText(text.replaceAll(token, "").replace(/ {2,}/g, " ").trim());
   };
 

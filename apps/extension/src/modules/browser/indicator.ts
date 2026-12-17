@@ -255,7 +255,6 @@ function drivenState(tabId: TabId, waiting: boolean): WidgetState {
           ? "indicator.documenting"
           : "indicator.driving",
     ),
-    queuedText: "",
     awaiting: waiting,
     awaitingText: "",
     hideLabel: i18n.t("widget.hide"),

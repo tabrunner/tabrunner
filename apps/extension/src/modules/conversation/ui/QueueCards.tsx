@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useConversationStore } from "./store";
+import { boardQueueHere, useConversationStore } from "./store";
 import { XIcon } from "@/components/Icon";
 import { Bubble } from "@/components/Bubble";
 
@@ -29,7 +29,7 @@ function QueuedBubble({
   label: string;
   title: string;
   text: string;
-  onRemove: () => void;
+  onRemove?: (() => void) | undefined;
   removeAria: string;
 }) {
   return (
@@ -42,14 +42,16 @@ function QueuedBubble({
             motion, and a second blink in the same corner says nothing. */}
         <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
         {label}
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={removeAria}
-          className="-my-0.5 ml-0.5 flex items-center rounded px-0.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-        >
-          <XIcon />
-        </button>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={removeAria}
+            className="-my-0.5 ml-0.5 flex items-center rounded px-0.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+          >
+            <XIcon />
+          </button>
+        )}
       </div>
       <Bubble variant="pending" align="end">
         {/* Clamped, not truncated to a line: a queued paste is still a message
@@ -75,14 +77,15 @@ export function QueueCards() {
   const { t } = useTranslation();
   const queued = useConversationStore((s) => s.queued);
   const unqueueMessage = useConversationStore((s) => s.unqueueMessage);
-  const queuedRun = useConversationStore((s) => s.queuedRun);
+  const boardQueue = useConversationStore(boardQueueHere);
+  const queuedRun = useConversationStore((s) => s.queuedRun) ?? boardQueue;
   const cancelQueuedRun = useConversationStore((s) => s.cancelQueuedRun);
   // The label's position reads the board live (like RunBoard does) — entries
   // ahead of ours leaving the line move it up without a new event.
   const queuedPosition = useConversationStore((s) => {
-    if (!s.queuedRun) return 0;
-    const at = s.board.queue.findIndex((q) => q.id === s.queuedRun?.id);
-    return at >= 0 ? at + 1 : s.queuedRun.position;
+    const id = s.queuedRun?.id ?? boardQueueHere(s)?.id;
+    const at = s.board.queue.findIndex((q) => q.id === id);
+    return at >= 0 ? at + 1 : (s.queuedRun?.position ?? 0);
   });
   const deferred = useConversationStore((s) => s.deferred);
   const cancelDeferred = useConversationStore((s) => s.cancelDeferred);
@@ -122,7 +125,7 @@ export function QueueCards() {
           label={t("queue.position", { position: queuedPosition })}
           title={t("queue.queuedTitle")}
           text={queuedRun.task}
-          onRemove={cancelQueuedRun}
+          onRemove={boardQueue?.owner === "bridge" ? undefined : cancelQueuedRun}
           removeAria={t("queue.cancel")}
         />
       )}

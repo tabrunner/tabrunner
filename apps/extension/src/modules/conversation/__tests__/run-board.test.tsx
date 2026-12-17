@@ -1,8 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The run strip shows only what the rest of this chat cannot: other runs and
-// queued tasks. Each row's Stop must target that run, never a shared slot.
-
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -22,8 +19,9 @@ async function render() {
   document.body.appendChild(container);
   const root = createRoot(container);
   roots.push(root);
-  await act(async () => root.render(<RunBoard />));
-  return { container, root };
+  const open = vi.fn<(id: string) => void>();
+  await act(async () => root.render(<RunBoard onOpen={open} />));
+  return { container, open };
 }
 
 afterEach(async () => {
@@ -61,6 +59,8 @@ beforeEach(() => {
   useConversationStore.setState({
     activeId: HERE,
     activeRunId: null,
+    conversations: [],
+    status: "running",
     board: { running: [], pendingQuestions: [], queue: [] },
     queuedRun: null,
   });
@@ -93,44 +93,45 @@ describe("run board", () => {
     expect(container.textContent).toContain("Book the flight");
   });
 
-  it("drops our own queued card and keeps the line's real numbering", async () => {
+  it("keeps the queue position when the open chat is hidden", async () => {
     useConversationStore.setState({
       board: {
-        running: [running("run-there", ELSEWHERE, "Running")],
+        running: [],
         pendingQuestions: [],
         queue: [queued("mine", HERE, "My queued task"), queued("theirs", ELSEWHERE, "Their task")],
       },
-      queuedRun: { id: "mine", position: 1, task: "My queued task" },
     });
 
-    const { container } = await render();
+    const { container, open } = await render();
     expect(container.textContent).not.toContain("My queued task");
-    expect(container.textContent).toContain("Their task");
-    expect(container.textContent).toContain("2");
+    const button = container.querySelector("button");
+    expect(button?.textContent).toContain("Their task");
+    expect(button?.textContent).toContain("2");
+    await act(async () => button?.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(ELSEWHERE);
   });
 
-  it("shows two simultaneous runs and stops only the selected row", async () => {
-    const stop = vi
-      .spyOn(useConversationStore.getState(), "stopRunById")
-      .mockImplementation(() => {});
+  it("opens the named conversation while another task runs and puts questions first", async () => {
     useConversationStore.setState({
+      conversations: [{ id: ELSEWHERE, title: "Expense reports", createdAt: 0, updatedAt: 0 }],
       board: {
         running: [
-          running("run-first", ELSEWHERE, "Book the flight"),
-          running("run-second", "conversation-third", "Read the invoice"),
+          running("run-first", HERE, "Book the flight"),
+          running("run-second", ELSEWHERE, "Read the invoice"),
         ],
-        pendingQuestions: [],
-        queue: [],
+        pendingQuestions: [{ conversationId: "question", question: "Which client?" }],
+        queue: [queued("follow-up", ELSEWHERE, "Finish the invoice")],
       },
     });
-    const { container } = await render();
-    expect(container.textContent).toContain("Book the flight");
-    expect(container.textContent).toContain("Read the invoice");
-    const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop"]');
-    expect(buttons).toHaveLength(2);
-    await act(async () => buttons[1]!.click());
-    expect(stop).toHaveBeenCalledExactlyOnceWith("run-second");
-    expect(buttons[0]?.disabled).toBe(false);
-    expect(buttons[1]?.disabled).toBe(true);
+
+    const { container, open } = await render();
+    const [question, chat, ...rest] = container.querySelectorAll("button");
+    expect(rest).toHaveLength(0);
+    expect(question?.textContent).toContain("Which client?");
+    expect(question?.textContent).toContain("Needs you");
+    expect(chat?.textContent).toContain("Expense reports");
+    expect(chat?.textContent).toContain("Working");
+    await act(async () => chat?.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(ELSEWHERE);
   });
 });
