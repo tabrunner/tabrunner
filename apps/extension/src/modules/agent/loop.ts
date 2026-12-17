@@ -445,7 +445,6 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     schedules,
     runSkills.applicable,
     delegateOn,
-    panel || autoApprovePlan,
   );
   const taskMessage = buildTaskMessage(task, initial.pageContent, {
     previousTabs,
@@ -825,7 +824,11 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       const existing = pendingConfirmAsks.get(request.operationId);
       if (existing) return existing.length > 0;
       const plan = approvedPlan;
-      if (!plan || (!panel && !autoApprovePlan)) return false;
+      // Every owner asks here, a scheduled run included: nobody watching is
+      // the reason to ask, not a reason to skip it. A scheduled run's
+      // `schedule_task` can only re-time its own schedule (agent-tools.ts
+      // caps the chain), which is the self-paced loop its creation approved.
+      if (!plan || (owner === "schedule" && name === "schedule_task")) return false;
       const deferred = panel && plan.deferred?.includes(plan.current);
       const consequential = panel && plan.confirm?.includes(plan.current);
       const gated = isGatedTool(name);

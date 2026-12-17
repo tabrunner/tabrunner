@@ -390,7 +390,7 @@
     },
     "ui": {
       "title": "Tarefas agendadas",
-      "help": "Trabalhos que o TabRunner executa sozinho, em uma aba própria. Cada um mantém sua conversa e avisa você quando termina.",
+      "help": "Trabalhos que o TabRunner executa sozinho, em uma aba própria. Cada um mantém sua conversa e avisa você quando termina. Antes de pagar, enviar, apagar ou finalizar algo em seu nome, ele para e espera o seu OK.",
       "emptyTitle": "Nada agendado",
       "emptyBody": "Tarefas agendadas rodam sem supervisão, como um resumo da caixa de entrada de manhã ou uma consulta de preço a cada hora.",
       "emptyAction": "Peça uma no painel lateral: “todo dia útil às 9h, resuma minha caixa de entrada”. Diga sim quando ele perguntar e ela aparece aqui.",

@@ -118,7 +118,9 @@ export function answerPlanApproval({
   deferred,
 }: Extract<Command, { type: "plan_approval" }>): boolean {
   const run = active.get(runId);
-  if (run?.owner !== "panel" || run.controller.signal.aborted || !run.planApproval) return false;
+  // Panel and scheduled runs wait for the panel. The bridge relays its own.
+  if (!run || run.owner === "bridge" || run.controller.signal.aborted || !run.planApproval)
+    return false;
   const { ask, resolve } = run.planApproval;
   if (
     typeof runId !== "string" ||

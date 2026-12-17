@@ -6,7 +6,7 @@ import { listQueue, submitRun } from "@/modules/agent/run-queue";
 import { startAgentRun } from "@/modules/agent/start-run";
 import { appendMessageTo, openScheduledConversation } from "@/modules/conversation/conversations";
 import { TranscriptWriter } from "@/modules/conversation/transcript";
-import type { Event } from "@/shared/protocol";
+import type { Event, PendingPlanApproval } from "@/shared/protocol";
 import { armSchedule, disarmSchedule, isScheduleAlarm, scheduleIdFromAlarm } from "./alarms";
 import { nextFireAt } from "./recurrence";
 import { advanceSchedule, getSchedule, listSchedules, stampOutcome } from "./store";
@@ -31,6 +31,8 @@ export interface SchedulerHooks {
   onRunEnded: (conversationId: string, task: string, event: Event) => void;
   /** The run ended asking something. Nobody is there, so this has to reach out. */
   onAskUser: (conversationId: string, question: string, choices?: string[]) => void;
+  /** The run is waiting for the user's OK on one action. Same reason to reach out. */
+  onPlanApprovalRequest: (conversationId: string, ask: PendingPlanApproval) => void;
 }
 
 let hooks: SchedulerHooks | null = null;
@@ -181,6 +183,7 @@ async function fireSchedule(id: string, opts: { manual?: boolean } = {}): Promis
         },
         onAskUser: (question, choices) =>
           hooks?.onAskUser(schedule.conversationId, question, choices),
+        onPlanApprovalRequest: (ask) => hooks?.onPlanApprovalRequest(schedule.conversationId, ask),
       }).catch((e) => {
         log.error("scheduled run failed to start:", e instanceof Error ? e.message : String(e));
       });

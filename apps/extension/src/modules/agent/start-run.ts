@@ -339,11 +339,10 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     // Remote MCP servers open alongside tab resolution — a slow server costs
     // latency only where it overlaps, and its failure never blocks the run.
     mcpPromise = loadMcpForRun(run.controller.signal, async (_method, params, serverName) => {
-      // The gate's twin: only a panel run has a human at the other end. A
-      // bridge client is an AI that should re-ask its own user; a scheduled
-      // run's consent was given at creation — neither can answer a question,
-      // and declining is the safe direction (the gate auto-approves plans;
-      // handing data to a server is not ours to approve for them).
+      // Only a panel run answers a server's own questions. A bridge client is
+      // an AI that should re-ask its own user, and a scheduled run declines:
+      // its tool calls already wait for the user's OK, and handing data to a
+      // server is not ours to approve for them. Declining is the safe direction.
       if (owner !== "panel" || run.controller.signal.aborted) return "decline";
       pauseProgress();
       return new Promise<{ action: "accept" | "decline"; value?: Record<string, unknown> }>(
@@ -687,7 +686,10 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
                 armProgress();
               }
             }
-            if (owner !== "panel") return { approved: true };
+            if (owner === "bridge") return { approved: true };
+            // Panel and scheduled runs park here until someone answers from the
+            // panel. A schedule usually fires with nobody there, so the badge and
+            // a notification point the way back to this card.
             if (signal.aborted) return { approved: false };
             pauseProgress();
             const pending = { ...ask, requestId: crypto.randomUUID() };

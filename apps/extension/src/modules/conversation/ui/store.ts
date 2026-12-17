@@ -1409,14 +1409,17 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     const s = get();
     const running = board.running.find((run) => run.conversationId === s.activeId);
     const parked = running?.owner === "panel";
-    const ask = parked ? running.approval : undefined;
+    // A scheduled run parks only on an action card, and sends no panel any
+    // events, so the board is both its card and its receipt.
+    const answerable = parked || running?.owner === "schedule";
+    const ask = answerable ? running.approval : undefined;
     if (ask) armPlanAsk(ask);
     else if (s.planApproval) {
       // A board write for an earlier question may trail a fresh port event.
       // Wait for the receipt when this window has an answer in flight.
       const prior = previous?.running.find((run) => run.conversationId === s.activeId);
       const cleared = !previous || prior?.approval?.requestId === s.planApproval.requestId;
-      if (!running || (cleared && !s.planAnswerPending)) {
+      if (!running || (cleared && (!s.planAnswerPending || !parked))) {
         retirePlanAsk();
         set(noPlanAsk);
       }

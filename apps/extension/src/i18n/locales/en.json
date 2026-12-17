@@ -390,7 +390,7 @@
     },
     "ui": {
       "title": "Scheduled tasks",
-      "help": "Work TabRunner runs on its own, in a tab of its own. Each one keeps its own chat, and notifies you when it finishes.",
+      "help": "Work TabRunner runs on its own, in a tab of its own. Each one keeps its own chat, and notifies you when it finishes. Before it pays, sends, deletes or submits anything for you, it stops and waits for your OK.",
       "emptyTitle": "Nothing scheduled",
       "emptyBody": "Scheduled tasks run without supervision, such as a morning inbox summary or an hourly price check.",
       "emptyAction": "Ask for one in the side panel: “every weekday at 9am, summarize my inbox”. Say yes when it asks, and it appears here.",

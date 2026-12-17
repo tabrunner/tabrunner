@@ -67,14 +67,15 @@ Two claims a neighboring product cannot copy:
   section only when the run starts on that site; the `remember` tool and post-run distillation
   maintain them; one toggle stops both halves.
 - Remote MCP + webhooks: TabRunner lists tools from enabled remote MCP servers at task start
-  (HTTPS with saved auth headers). In panel tasks it asks before each remote tool call, even
-  after plan approval. `/mcp` shows what's connected. If a server asks a question, the panel
-  shows it to the user. Unattended runs decline these requests.
+  (HTTPS with saved auth headers). In panel and scheduled tasks it asks before each remote tool
+  call, even after plan approval. `/mcp` shows what's connected. If a server asks a question, the
+  panel shows it to the user. Unattended runs decline these requests.
   Run events (started/finished/error/ask) POST to user-configured webhooks, fire-and-forget.
 - Scheduled tasks: one-shot, daily, or every-N-minutes (with an optional weekday filter and
   active-hours window), fired by `chrome.alarms` into the same run queue. The panel asks for
   separate confirmation before creating a schedule. Scheduled runs start without another plan
-  review. Users can manage them in Settings → Schedules. The agent holds
+  review, but stop and wait for the user's OK before a consequential action or remote tool call.
+  Users can manage them in Settings → Schedules. The agent holds
   `schedule_task` and `cancel_schedule`, which is also how it paces itself; a scheduled run may
   only re-time its own schedule, never create new ones, and 20 records / 20 self-reschedules bound
   the unattended spend.
