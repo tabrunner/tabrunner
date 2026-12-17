@@ -90,10 +90,10 @@ confirm later and whether you declined an action.
    them.
 6. **Remote MCP servers, only if you add one**: Settings → MCP → Connect to MCP servers. When a
    task starts, and when you press Test connection, TabRunner connects to each server you have
-   switched on to list its tools, sending the auth headers you saved for it. In side panel tasks,
-   TabRunner asks before each remote tool call, even if you approved the plan. Each call sends
-   the server the input your model prepared. This can include text from the page or the chat.
-   If a server asks you a question, it receives your answer. Whoever runs the server decides
+   switched on to list its tools, sending the auth headers you saved for it. In side panel and
+   scheduled tasks, TabRunner asks before each remote tool call, even if you approved the plan. Each
+   call sends the server the input your model prepared. This can include text from the page or the
+   chat. If a server asks you a question, it receives your answer. Whoever runs the server decides
    what to do with this data. If you haven't added any servers or have switched them all off,
    TabRunner contacts none.
 7. **Your webhooks, only if you add one**: Settings → Behavior → Webhooks. When the event you
@@ -187,7 +187,8 @@ does not use featury.
   can click once without asking again. It asks if it spots a different recipient, an unexpected
   payment or a similar change, or if it can't verify the match. The AI can misread a button.
 - **Scheduled tasks.** The panel asks for separate confirmation before creating a schedule.
-  Scheduled tasks run without another plan review.
+  Scheduled tasks run without another plan review. Before a scheduled task pays, sends, deletes
+  or submits anything, or calls a remote MCP tool, it stops and waits for your OK.
 - **MCP clients.** Tasks delegated through a client skip the panel's plan review. The client must
   show you TabRunner's questions and relay your answers. If it controls the browser directly,
   it bypasses TabRunner's model and confirmation checks. The client must ask for permission

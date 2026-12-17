@@ -96,11 +96,11 @@ en la red:
 6. **Servidores MCP remotos, solo si añades uno**: Configuración → MCP → Conectar a servidores
    MCP. Cuando empieza una tarea, y cuando pulsas Probar conexión, TabRunner se conecta a cada
    servidor activado para ver qué herramientas ofrece y le envía los encabezados de autenticación
-   que guardaste. En las tareas del panel lateral, TabRunner te pide permiso cada vez que va a
-   usar una herramienta remota, aunque ya hayas aprobado el plan. En cada llamada, el servidor
-   recibe los datos que preparó el modelo. Pueden incluir texto de la página o del chat. Si un
-   servidor te pregunta algo durante una tarea, tu respuesta va a ese servidor. Lo que
-   el servidor haga con esos datos depende de quien lo gestione. Sin servidores, o con todos
+   que guardaste. En las tareas del panel lateral y en las programadas, TabRunner te pide permiso
+   cada vez que va a usar una herramienta remota, aunque ya hayas aprobado el plan. En cada llamada,
+   el servidor recibe los datos que preparó el modelo. Pueden incluir texto de la página o del chat.
+   Si un servidor te pregunta algo durante una tarea, tu respuesta va a ese servidor. Lo que el
+   servidor haga con esos datos depende de quien lo gestione. Sin servidores, o con todos
    desactivados, TabRunner no se conecta a ninguno.
 7. **Tus webhooks, solo si añades uno**: Configuración → Comportamiento → Webhooks. Cuando ocurre
    el evento que elegiste (una tarea empieza, termina, espera tu respuesta o da un error), TabRunner
@@ -200,7 +200,9 @@ no usa featury.
   no puede comprobar que la acción coincide, te pide permiso. La IA puede equivocarse sobre lo
   que hace un botón.
 - **Tareas programadas.** El panel te pide permiso por separado antes de programar una tarea.
-  Las tareas programadas se ejecutan sin que tengas que volver a revisar el plan.
+  Las tareas programadas se ejecutan sin que tengas que volver a revisar el plan. Antes de pagar,
+  enviar, borrar o confirmar algo en tu nombre, o de usar una herramienta MCP remota, la tarea se
+  detiene y espera tu visto bueno.
 - **Clientes MCP.** Las tareas que delegas a través de un cliente empiezan sin que revises el plan
   en el panel. El cliente debe mostrarte las preguntas de TabRunner y transmitir tus respuestas.
   Si controla el navegador directamente, no pasa por el modelo ni por las confirmaciones de

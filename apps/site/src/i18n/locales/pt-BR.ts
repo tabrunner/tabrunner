@@ -97,7 +97,7 @@ export const ptBR: Locale = {
       },
       {
         title: "MCP nos dois sentidos",
-        body: "Use o Claude Code, o Claude Desktop ou outro cliente MCP para enviar tarefas ao TabRunner. O histórico mostra de qual cliente veio cada tarefa. Você também pode conectar servidores MCP remotos e receber avisos por webhook. No painel lateral, o TabRunner pede permissão antes de cada uso de uma ferramenta remota.",
+        body: "Use o Claude Code, o Claude Desktop ou outro cliente MCP para enviar tarefas ao TabRunner. O histórico mostra de qual cliente veio cada tarefa. Você também pode conectar servidores MCP remotos e receber avisos por webhook. No painel lateral e nas tarefas agendadas, o TabRunner pede permissão antes de cada uso de uma ferramenta remota.",
       },
       {
         title: "Sem servidor. Nenhum mesmo.",

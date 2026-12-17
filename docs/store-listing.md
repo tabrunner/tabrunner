@@ -30,6 +30,10 @@ the matching block here first.
 >   gains the two-way-MCP paragraph, and §4's host-permissions justification now covers requests
 >   to the remote servers and webhook URLs the user configures. Listing edit only: no package,
 >   no review.
+> - **2026-12-17: scheduled tasks wait for the user's OK (v0.22.0).** §2 (all three locales) and
+>   §4's single purpose now say a scheduled task stops before it pays, sends, deletes, submits or
+>   calls a remote MCP tool. Paste them when the v0.22.0 package is uploaded, not before: older
+>   versions don't wait.
 
 ---
 
@@ -122,7 +126,8 @@ starts there, and every skill is yours to edit, export, disable or delete in Set
 
 Schedule a task once, daily or every few minutes during the hours you choose. The panel asks
 before saving the schedule. Later runs skip plan review and share a chat so TabRunner can see
-what it did last time.
+what it did last time. Before a scheduled task pays, sends, deletes or submits anything, it stops
+and waits for your OK.
 
 Turn a task into a walkthrough — ask "and document it" and the finished task becomes a
 shareable, step-by-step guide with a screenshot of each step. Those screenshots stay on this
@@ -131,8 +136,8 @@ provider. If one comes out incomplete, the guide says so in its own introduction
 default; switch it off in Settings.
 
 A local MCP client can give TabRunner tasks in your browser. You can also connect remote MCP
-servers. In side panel tasks, TabRunner asks before each remote tool call, even if you approved
-the plan. Answer a server's questions in the panel. Your webhook can receive task updates,
+servers. In side panel and scheduled tasks, TabRunner asks before each remote tool call, even if you
+approved the plan. Answer a server's questions in the panel. Your webhook can receive task updates,
 including starts, finishes, errors and questions.
 
 HOW IT WORKS
@@ -212,7 +217,8 @@ editada, exportada, desativada ou excluída nas Configurações.
 
 Agende uma tarefa para rodar uma vez, todo dia ou a cada poucos minutos nos horários que você
 escolher. O painel pede confirmação antes de salvar o agendamento. Depois, a tarefa roda sem nova
-revisão do plano. O TabRunner usa a mesma conversa para consultar o que fez da última vez.
+revisão do plano. O TabRunner usa a mesma conversa para consultar o que fez da última vez. Antes
+de pagar, enviar, apagar ou finalizar algo em seu nome, a tarefa agendada para e espera o seu OK.
 
 Guias passo a passo — peça "e documente isso" e a tarefa terminada vira um passo a passo
 compartilhável, com uma captura de cada passo. Essas capturas ficam neste computador e nunca
@@ -220,9 +226,9 @@ entram na conversa enviada ao modelo, então não têm como chegar ao seu proved
 ficar incompleta, o guia diz isso na introdução. Vem ligado; desligue nas Configurações.
 
 Um cliente MCP no seu computador pode enviar tarefas ao TabRunner. Você também pode conectar
-servidores MCP remotos. Nas tarefas do painel lateral, o TabRunner pede permissão antes de cada
-uso de uma ferramenta remota, mesmo com o plano aprovado. Responda às perguntas dos servidores
-no painel. Seu webhook pode receber avisos de início e fim de tarefas, erros e perguntas.
+servidores MCP remotos. Nas tarefas do painel lateral e nas agendadas, o TabRunner pede permissão
+antes de cada uso de uma ferramenta remota, mesmo com o plano aprovado. Responda às perguntas dos
+servidores no painel. Seu webhook pode receber avisos de início e fim de tarefas, erros e perguntas.
 
 COMO FUNCIONA
 
@@ -305,7 +311,9 @@ exportar, desactivar o eliminar en la Configuración.
 
 Programa una tarea para que se ejecute una vez, a diario o cada pocos minutos en el horario que
 elijas. El panel te pide permiso antes de guardarla. Después se ejecuta sin que tengas que volver
-a revisar el plan. TabRunner usa el mismo chat para consultar lo que hizo la última vez.
+a revisar el plan. TabRunner usa el mismo chat para consultar lo que hizo la última vez. Antes
+de pagar, enviar, borrar o confirmar algo en tu nombre, la tarea programada se detiene y espera
+tu visto bueno.
 
 Guías paso a paso — añade "y documéntalo" a cualquier tarea y obtendrás una guía para
 compartir, con una captura de cada paso. Esas capturas se guardan en este equipo y nunca
@@ -314,10 +322,10 @@ proveedor. Si la grabación queda incompleta, la guía lo dice en su propia intr
 Vienen activadas; apágalas en la Configuración.
 
 Un cliente MCP en tu equipo puede encargarle tareas a TabRunner. También puedes conectar
-servidores MCP remotos. En las tareas del panel lateral, TabRunner te pide permiso cada vez que
-va a usar una herramienta remota, aunque ya hayas aprobado el plan. Responde a las preguntas de
-los servidores en el panel. Tu webhook puede recibir avisos de inicio y fin de tareas, errores y
-preguntas.
+servidores MCP remotos. En las tareas del panel lateral y en las programadas, TabRunner te pide
+permiso cada vez que va a usar una herramienta remota, aunque ya hayas aprobado el plan. Responde a
+las preguntas de los servidores en el panel. Tu webhook puede recibir avisos de inicio y fin de
+tareas, errores y preguntas.
 
 CÓMO FUNCIONA
 
@@ -393,9 +401,9 @@ TabRunner lets an AI model the user chooses carry out tasks in their own browser
 clicking, typing and filling forms on the sites they are already signed in to, until the task they
 described is done. The provider receives the task and a page snapshot to prepare the plan before
 the user reviews it. The sites receive the user's actions. Optional features can send data to
-other destinations the user chooses, as listed in the privacy policy. In side panel tasks, the
-user must confirm each remote MCP tool call separately. There is no TabRunner server, account or
-analytics.
+other destinations the user chooses, as listed in the privacy policy. In side panel and scheduled
+tasks, the user must confirm each remote MCP tool call separately. There is no TabRunner server,
+account or analytics.
 ```
 
 ### Privacy policy URL

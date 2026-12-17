@@ -58,6 +58,8 @@ goes straight from the extension to your provider.
 - **Runs on a timer**: "every weekday at 9am, summarize my inbox", "at 3pm, check the delivery".
   TabRunner asks you to confirm before it creates the schedule, even if you approved the plan.
   Scheduled tasks run in their own tabs without a new plan review and notify you when they finish.
+  Before one pays, sends, deletes or submits anything, or calls a remote MCP tool, it stops and
+  waits for your OK in the side panel.
   A task can schedule its next check or cancel it once it finds what you need. Review or cancel
   scheduled tasks in Settings → Schedules.
 - **Two-way MCP**: Claude Code, Claude Desktop, or any Model Context Protocol client can hand
@@ -65,9 +67,9 @@ goes straight from the extension to your provider.
   labelled in your history with which client did it. The client says what it wants done and
   TabRunner's model does the driving, or the client drives directly when the job is small and exact.
   The client relays TabRunner's questions to you. If it controls the browser directly, the client
-  must ask you for permission itself. You can also connect remote MCP servers. In the panel,
-  TabRunner asks before each remote tool call, even after plan approval. Use `/mcp` to see
-  what's connected. Task events can go to your own webhook. See [docs/mcp.md](docs/mcp.md).
+  must ask you for permission itself. You can also connect remote MCP servers. In the panel and in
+  scheduled tasks, TabRunner asks before each remote tool call, even after plan approval. Use `/mcp`
+  to see what's connected. Task events can go to your own webhook. See [docs/mcp.md](docs/mcp.md).
   In Claude Code, the plugin sets it up in one line:
 
   ```bash

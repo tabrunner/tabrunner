@@ -285,9 +285,9 @@ What a server buys you:
 
 - **Its tools join every run**, namespaced `mcp__<server>__<tool>`, listed for the model alongside
   the built-ins, executed over the wire when the model calls them.
-- **Each call needs your permission.** In the panel, TabRunner asks before calling a remote
-  tool, even after you approve the plan. A server cannot skip this check by calling its own
-  tool read-only.
+- **Each call needs your permission.** In the panel and in scheduled tasks, TabRunner asks before
+  calling a remote tool, even after you approve the plan. A scheduled task stops and waits for your
+  answer in the panel. A server cannot skip this check by calling its own tool read-only.
 - **Elicitation reaches you.** A server that asks questions mid-task (`elicitation/create`) gets a
   card in the panel; answer it or decline. On runs nobody watches (scheduled, bridge) questions are
   declined automatically. Declining is the safe direction.
