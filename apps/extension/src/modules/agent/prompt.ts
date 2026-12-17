@@ -202,7 +202,6 @@ export function buildSystemPrompt(
   schedules: Schedule[] = [],
   skills: Skill[] = [],
   delegateOn = false,
-  confirmOn = false,
 ): string {
   const sections = [BASE_PROMPT];
   if (!supportsImages) sections.push(TEXT_ONLY_NOTE);
@@ -212,7 +211,7 @@ export function buildSystemPrompt(
   if (schedules.length > 0) sections.push(schedulesSection(schedules));
   if (skills.length > 0) sections.push(skillsSection(skills));
   if (delegateOn) sections.push(JEV_SECTION);
-  if (confirmOn) sections.push(CONFIRM_SECTION);
+  sections.push(CONFIRM_SECTION);
   return sections.join("\n\n");
 }
 

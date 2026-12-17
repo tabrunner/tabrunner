@@ -5,7 +5,7 @@ import { recoverInterrupted } from "@/modules/walkthrough";
 import {
   getActiveRun,
   getRunById,
-  getOwnerRun,
+  listActiveRuns,
   answerPlanApproval,
   answerElicitation,
   type ActiveRun,
@@ -206,6 +206,7 @@ export default defineBackground(() => {
     onRunEnded: (conversationId, task, event) => void notifyRunEnded(conversationId, task, event),
     onAskUser: (conversationId, question, choices) =>
       void notifyIfAway("tabrunner-question", question, conversationId, choices),
+    onPlanApprovalRequest: (conversationId, ask) => void notifyPlanParked(conversationId, ask),
   });
 
   // Most alarms exist only to fire — the wake itself resets the MV3 idle timer,
@@ -345,9 +346,9 @@ export default defineBackground(() => {
         }
 
         case "elicitation_result": {
-          // The user's answer to a parked elicitation — same owner-scoping as
-          // plan_approval: bridge and schedule runs never park, so nothing here
-          // can be theirs. A stale requestId (answered from another window
+          // The user's answer to a parked elicitation. Only panel runs park a
+          // server's question (bridge and schedule runs decline it), so nothing
+          // here can be theirs. A stale requestId (answered from another window
           // first) resolves nothing and is not echoed: the done event carries
           // the id, so panels clear only the card that was actually settled.
           const answering = getRunById(msg.runId);
@@ -912,11 +913,13 @@ async function notifyPlanParked(conversationId: string, ask: PendingPlanApproval
 /**
  * Re-offer the parked ask after the fact — called on every window-focus change
  * and when a panel closes, the two ways a watched park becomes an unwatched
- * one. No-op unless a panel run is actually sitting at the gate.
+ * one. No-op unless a panel or scheduled run is actually sitting at the gate.
+ * ponytail: one latch, so with two runs parked only the first is re-offered
+ * until it is answered; a latch per request is the upgrade path.
  */
 function notifyParkedRun(): void {
-  const run = getOwnerRun("panel", "panel");
-  if (run?.owner !== "panel" || !run.planApproval) return;
+  const run = listActiveRuns().find((r) => r.planApproval);
+  if (!run?.planApproval) return;
   void notifyPlanParked(run.conversationId, run.planApproval.ask);
 }
 

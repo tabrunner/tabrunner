@@ -390,7 +390,7 @@
     },
     "ui": {
       "title": "Tareas programadas",
-      "help": "Trabajo que TabRunner ejecuta por su cuenta, en una pestaña propia. Cada una mantiene su chat y te avisa cuando termina.",
+      "help": "Trabajo que TabRunner ejecuta por su cuenta, en una pestaña propia. Cada una mantiene su chat y te avisa cuando termina. Antes de pagar, enviar, borrar o confirmar algo en tu nombre, se detiene y espera tu visto bueno.",
       "emptyTitle": "Nada programado",
       "emptyBody": "Las tareas programadas se ejecutan sin supervisión, como un resumen del correo por la mañana o una consulta de precios cada hora.",
       "emptyAction": "Pide una en el panel lateral: “cada día laborable a las 9, resume mi bandeja de entrada”. Di que sí cuando te lo pida y aparecerá aquí.",

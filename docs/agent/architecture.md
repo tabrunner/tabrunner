@@ -303,15 +303,18 @@ policy for the same operation after a decision, so the answer must stay bound to
 operation until dispatch.
 
 `start-run.ts` parks the request on the run board before broadcasting `plan_approval`.
-`answerPlanApproval` accepts only the live panel run and exact request ID, once.
+`answerPlanApproval` accepts only a live panel or scheduled run and the exact request ID, once.
 `plan_answered` goes to all panels and the transcript writer. The pending card survives a
 panel close via the board and `query_run`; a window's unsent edits stay in session storage
 under that question. Closing the panel grants nothing. While waiting, `markRunningAwaiting`
 and `waitAgentIndicator` show a still question mark and `tabrunner-plan` notifies an absent
 user. A continuation gets the full `standingPlan` in `buildTaskMessage` and outstanding
-pauses from conversation metadata, never a permit to repeat a click. Scheduled runs keep
-the consent given at creation. The bridge skips panel review and relays action questions
-to its client.
+pauses from conversation metadata, never a permit to repeat a click. A scheduled run skips
+plan review (its creation was approved) but parks on every action card the same way, with
+the board as its only channel to the panel: it broadcasts no events, so the panel arms the
+card from `running.approval` and retires it when the board clears. `schedule_task` from a
+scheduled run is the one exception, since it can only re-time its own schedule. The bridge
+skips panel review and relays action questions to its client.
 
 ### `browser/` — page control and visibility
 
@@ -651,9 +654,10 @@ its batch siblings — it matches none of the page-work sets, correctly.
 
 **Duplex.** `elicitation/create` is the one declared server→client capability. start-run injects
 an owner-aware handler: panel owners park it like the plan gate (event → card → command → resolve,
-abort declines), bridge/schedule owners decline immediately — nobody is present, and declining is
-the safe direction where the gate auto-approving plans was theirs to give. roots/list and sampling
-are undeclared and answered -32601 from the dispatcher table, so chatty servers can't hang us.
+abort declines), bridge/schedule owners decline immediately. Declining is the safe direction, and
+a scheduled run's remote tool calls still wait for the user's OK at the action card. roots/list
+and sampling are undeclared and answered -32601 from the dispatcher table, so chatty servers can't
+hang us.
 
 ### `hooks/` — lifecycle webhooks
 

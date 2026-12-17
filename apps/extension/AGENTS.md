@@ -166,7 +166,10 @@ UI-only (including its zustand `store.ts`); everything else is background-safe. 
   record, storage re-armed at boot because alarms don't survive every extension update. Fires
   through `submitRun` with the schedule id as `ownerId`, sharing the four-task limit while
   keeping each schedule serial. Its plan auto-approves because the user approved the schedule's
-  creation. One conversation per schedule, so a recurring run can read what it did last time.
+  creation, but a consequential action or remote MCP tool parks on the same card a panel run
+  uses: the run waits, the badge and a notification lead to the card, and the panel answers it.
+  Re-timing its own schedule never asks. One conversation per schedule, so a recurring run can
+  read what it did last time.
   `recurrence.ts` is
   pure and holds the whole calendar; `scheduler.ts` is the only file that reaches into the agent,
   which is why the barrel stops short of it. Background-only except `ui/`.
