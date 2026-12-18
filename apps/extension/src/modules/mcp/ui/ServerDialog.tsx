@@ -91,7 +91,7 @@ export function ServerDialog({
           hint={t("mcpOut.nameHint")}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="aboard"
+          placeholder="example"
           spellCheck={false}
           autoFocus
         />

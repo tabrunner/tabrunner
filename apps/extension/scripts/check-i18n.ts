@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * i18n consistency checker (ported from olhary).
+ * i18n consistency checker.
  *
  * Runs two independent checks over the locale catalogs:
  *

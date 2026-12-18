@@ -31,10 +31,10 @@ function jsonOk(id: number, result: unknown): unknown {
 
 describe("loadMcpForRun", () => {
   it("opens enabled servers in parallel and namespaces their tools", async () => {
-    const saved = await saveServer({ name: "aboard", url: "https://aboard.example" });
+    const saved = await saveServer({ name: "inbox", url: "https://inbox.example" });
     expect(saved.ok).toBe(true);
     serveByUrl({
-      "https://aboard.example": [
+      "https://inbox.example": [
         jsonOk(1, { protocolVersion: "2025-06-18" }),
         jsonOk(2, {
           tools: [{ name: "search", description: "Search.", inputSchema: { type: "object" } }],
@@ -44,9 +44,9 @@ describe("loadMcpForRun", () => {
 
     const snap = await loadMcpForRun();
     expect(snap.failures).toEqual([]);
-    expect(snap.tools.map((t) => t.name)).toEqual(["mcp__aboard__search"]);
-    expect(snap.handle.resolve("mcp__aboard__search")?.ref.toolName).toBe("search");
-    expect(snap.handle.resolve("mcp__aboard__nope")).toBeUndefined();
+    expect(snap.tools.map((t) => t.name)).toEqual(["mcp__inbox__search"]);
+    expect(snap.handle.resolve("mcp__inbox__search")?.ref.toolName).toBe("search");
+    expect(snap.handle.resolve("mcp__inbox__nope")).toBeUndefined();
     await snap.handle.close();
     vi.restoreAllMocks();
   });

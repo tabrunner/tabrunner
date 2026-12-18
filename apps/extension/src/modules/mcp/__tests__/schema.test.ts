@@ -24,13 +24,13 @@ function tool(
 describe("buildCatalog", () => {
   it("namespaces tools and keeps the exposed-name map intact", () => {
     const { servers, entries } = buildCatalog([
-      { config: server("s1", "aboard"), advertised: [tool("search", "Search the inbox.")] },
+      { config: server("s1", "inbox"), advertised: [tool("search", "Search the inbox.")] },
     ]);
     const slice = servers.get("s1")!;
-    expect(slice.defs[0]!.name).toBe("mcp__aboard__search");
-    expect(slice.refs.get("mcp__aboard__search")).toEqual({
+    expect(slice.defs[0]!.name).toBe("mcp__inbox__search");
+    expect(slice.refs.get("mcp__inbox__search")).toEqual({
       serverId: "s1",
-      serverName: "aboard",
+      serverName: "inbox",
       toolName: "search",
     });
     expect(entries).toHaveLength(1);
@@ -106,8 +106,8 @@ describe("buildCatalog", () => {
 
   it("yields wholesale for a later server that sanitizes to the same token", () => {
     const { servers } = buildCatalog([
-      { config: server("s1", "Aboard!"), advertised: [tool("x")] },
-      { config: server("s2", "Aboard?"), advertised: [tool("y"), tool("z")] },
+      { config: server("s1", "Inbox!"), advertised: [tool("x")] },
+      { config: server("s2", "Inbox?"), advertised: [tool("y"), tool("z")] },
     ]);
     expect(servers.get("s1")!.defs).toHaveLength(1);
     expect(servers.get("s2")!.defs).toHaveLength(0);

@@ -425,7 +425,7 @@ describe("runAgentLoop output-limit recovery", () => {
   it("closes a truncated done on the turn's streamed text, not the empty summary", async () => {
     const provider: ChatProvider = {
       async *stream() {
-        yield { type: "text", text: "Tier 1: olharyapp, olharyco. Tier 2: useolhary." };
+        yield { type: "text", text: "Tier 1: acmeapp, acmeco. Tier 2: useacme." };
         // Cut mid-`done` — parseToolArgs already reduced the args to {}.
         yield { type: "tool_use", id: "c1", name: "done", args: {} };
         yield { type: "finish", reason: "length" };
@@ -441,7 +441,7 @@ describe("runAgentLoop output-limit recovery", () => {
       callbacks: { onDone: (s) => (doneSummary = s) },
     });
 
-    expect(doneSummary).toBe("Tier 1: olharyapp, olharyco. Tier 2: useolhary.");
+    expect(doneSummary).toBe("Tier 1: acmeapp, acmeco. Tier 2: useacme.");
   });
 
   it("recovers an emptied done with one plain-text retry instead of closing hollow", async () => {
