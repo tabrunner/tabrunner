@@ -9,6 +9,7 @@ import {
   QUICK_TIMEOUT_MS,
 } from "./link";
 import type { BridgeProviderInfo, BridgeStatus, CaptureResult } from "./protocol";
+import { type Secrets, secretsFrom } from "./secrets";
 // One source of truth for the version, exactly as the extension does it.
 import pkg from "../package.json" with { type: "json" };
 
@@ -21,6 +22,8 @@ const MAX_STEPS_SHOWN = 12;
 // ── Output shaping ──────────────────────────────────────────────────
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+/** The part of a tool call's context the bridge reads: the secrets its stdio proxy attached. */
+type CallExtra = { _meta?: Record<string, unknown> };
 const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
 const failure = (body: string) => ({
   content: [{ type: "text" as const, text: body }],
@@ -177,7 +180,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       description:
         "Check that the browser agent is reachable before driving it. Reports whether the TabRunner extension is connected to this bridge, which extension it is, whether it has a provider ready to think with, and what to do when any of that is missing. Call this first, and again after any connection error.",
     },
-    async () => {
+    async (extra) => {
       const provider = link.connected ? await providerInfo() : null;
       const lines = [
         `connected: ${link.connected}`,
@@ -187,6 +190,11 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       ];
       if (provider) lines.push(`provider: ${describeProvider(provider)}`);
       else if (link.connected) lines.push("provider: not confirmed");
+      const secretNames = Object.keys(secretsFrom(extra._meta));
+      if (secretNames.length)
+        lines.push(
+          `secrets: ${secretNames.join(", ")} (type one with browser_fill or browser_type's secret)`,
+        );
 
       if (link.problem) lines.push("", link.problem);
       else if (!link.connected) lines.push("", NOT_CONNECTED);
@@ -259,7 +267,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     {
       ...labels("Run a browser task", ACTS),
       description:
-        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at.",
+        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at. Never put a password or key in the task: sign in first with browser_start and browser_fill's secret, call browser_end, then run continues in that signed-in tab.",
       inputSchema: {
         task: z.string().describe("What to do, in plain language."),
         ...tabInputs,
@@ -538,11 +546,27 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       ),
   };
 
-  async function act(tool: string, toolArgs: Record<string, unknown> = {}, snapshot?: boolean) {
+  /** Sent with every direct request, so the extension keeps the values out of its history. */
+  function withSecrets(extra: CallExtra): { secrets?: Secrets } {
+    const secrets = secretsFrom(extra._meta);
+    return Object.keys(secrets).length ? { secrets } : {};
+  }
+
+  async function act(
+    extra: CallExtra,
+    tool: string,
+    toolArgs: Record<string, unknown> = {},
+    snapshot?: boolean,
+  ) {
     return withLink(async () => {
       const result = await link.request<{ ok?: boolean; data?: unknown; error?: string }>(
         "browserAct",
-        { tool, args: toolArgs, ...(snapshot === false ? { snapshot } : {}) },
+        {
+          tool,
+          args: toolArgs,
+          ...(snapshot === false ? { snapshot } : {}),
+          ...withSecrets(extra),
+        },
         PAGE_TIMEOUT_MS,
       );
       return text(renderToolResult(tool, result));
@@ -582,6 +606,40 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     return parts.join("\n");
   }
 
+  const secretInput = z
+    .string()
+    .optional()
+    .describe(
+      "The name of a password or key from the user's secrets file, e.g. STAGING_PASSWORD. TabRunner types its value, and neither chat ever shows it. health lists the names.",
+    );
+
+  /**
+   * The one place a secret's name becomes its value, right before it leaves for the browser.
+   * ponytail: direct control only. A delegated run would need the map threaded through submitRun
+   * and the names in its prompt; sign in directly, then run.
+   */
+  function secretOrText(
+    body: string | undefined,
+    secret: string | undefined,
+    extra: CallExtra,
+  ): { text: string } | { error: string } {
+    if (secret === undefined) {
+      return body === undefined
+        ? { error: "Pass text or secret, then try again." }
+        : { text: body };
+    }
+    if (body !== undefined) return { error: "Pass text or secret, not both." };
+    const secrets = secretsFrom(extra._meta);
+    const value = secrets[secret];
+    if (value !== undefined) return { text: value };
+    const names = Object.keys(secrets);
+    return {
+      error: names.length
+        ? `There is no secret named "${secret}". Use one of these names: ${names.join(", ")}.`
+        : "No secrets are set up for this MCP client. The user adds TABRUNNER_SECRETS_FILE (the path to a .env file) to this MCP server's env in the client config, then restarts the client.",
+    };
+  }
+
   server.registerTool(
     "browser_start",
     {
@@ -595,7 +653,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...tabInputs,
       },
     },
-    async ({ goal, url, tab_id, new_tab, background }) =>
+    async ({ goal, url, tab_id, new_tab, background }, extra) =>
       withLink(async () => {
         const result = await link.request<{
           data?: unknown;
@@ -610,6 +668,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
             ...(background === false ? { background } : {}),
             ...(tab_id === undefined ? {} : { tabId: tab_id }),
             ...(new_tab ? { newTab: true } : {}),
+            ...withSecrets(extra),
           },
           PAGE_TIMEOUT_MS,
         );
@@ -627,7 +686,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       description:
         "The current page as an accessibility tree with a ref on every interactive element. This is how you see, and where every ref you click comes from. Refs belong to the snapshot that produced them: after anything changes the page, re-read before acting.",
     },
-    async () => act("snapshot"),
+    async (extra) => act(extra, "snapshot"),
   );
 
   server.registerTool(
@@ -641,8 +700,8 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         limit: z.number().optional().describe("How many to return (default 50, max 200)."),
       },
     },
-    async ({ url_filter, limit }) =>
-      act("read_network_requests", {
+    async ({ url_filter, limit }, extra) =>
+      act(extra, "read_network_requests", {
         ...(url_filter ? { url_filter } : {}),
         ...(limit === undefined ? {} : { limit }),
       }),
@@ -659,8 +718,8 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         limit: z.number().optional().describe("How many to return (default 50, max 200)."),
       },
     },
-    async ({ only_errors, limit }) =>
-      act("read_console_messages", {
+    async ({ only_errors, limit }, extra) =>
+      act(extra, "read_console_messages", {
         ...(only_errors ? { only_errors } : {}),
         ...(limit === undefined ? {} : { limit }),
       }),
@@ -676,7 +735,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...snapshotOption,
       },
     },
-    async ({ url, snapshot }) => act("navigate", { url }, snapshot),
+    async ({ url, snapshot }, extra) => act(extra, "navigate", { url }, snapshot),
   );
 
   server.registerTool(
@@ -690,7 +749,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...snapshotOption,
       },
     },
-    async ({ ref, snapshot }) => act("click", { ref }, snapshot),
+    async ({ ref, snapshot }, extra) => act(extra, "click", { ref }, snapshot),
   );
 
   server.registerTool(
@@ -698,10 +757,17 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     {
       ...labels("Type text", ACTS),
       description:
-        "Type into whatever is focused. Click the field first. Real keystrokes, so a site's own handlers fire. Returns the resulting page.",
-      inputSchema: { text: z.string().describe("The text to type."), ...snapshotOption },
+        "Type into whatever is focused. Click the field first. Real keystrokes, so a site's own handlers fire. Returns the resulting page. For a password or key, pass secret instead of text.",
+      inputSchema: {
+        text: z.string().optional().describe("The text to type."),
+        secret: secretInput,
+        ...snapshotOption,
+      },
     },
-    async ({ text: body, snapshot }) => act("type", { text: body }, snapshot),
+    async ({ text: body, secret, snapshot }, extra) => {
+      const typed = secretOrText(body, secret, extra);
+      return "error" in typed ? failure(typed.error) : act(extra, "type", typed, snapshot);
+    },
   );
 
   server.registerTool(
@@ -709,14 +775,20 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     {
       ...labels("Set a field's value", ACTS),
       description:
-        "Set the value of a field by ref. Supports text inputs, textareas, selects (by option label or value) and contenteditable. The value is set the way the page's own code notices, so it lands where typed keystrokes don't (pages that swallow key events, focus that won't stick). Pass an empty string to clear a field. Returns the resulting page.",
+        "Set the value of a field by ref. Supports text inputs, textareas, selects (by option label or value) and contenteditable. The value is set the way the page's own code notices, so it lands where typed keystrokes don't (pages that swallow key events, focus that won't stick). Pass an empty string to clear a field. For a password or key, pass secret instead of text. Returns the resulting page.",
       inputSchema: {
         ref: z.string().describe('A ref from the latest snapshot, e.g. "e12".'),
-        text: z.string().describe("The value to set. An empty string clears the field."),
+        text: z.string().optional().describe("The value to set. An empty string clears the field."),
+        secret: secretInput,
         ...snapshotOption,
       },
     },
-    async ({ ref, text: body, snapshot }) => act("fill", { ref, text: body }, snapshot),
+    async ({ ref, text: body, secret, snapshot }, extra) => {
+      const typed = secretOrText(body, secret, extra);
+      return "error" in typed
+        ? failure(typed.error)
+        : act(extra, "fill", { ref, ...typed }, snapshot);
+    },
   );
 
   server.registerTool(
@@ -732,7 +804,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...snapshotOption,
       },
     },
-    async ({ expression, snapshot }) => act("evaluate", { expression }, snapshot),
+    async ({ expression, snapshot }, extra) => act(extra, "evaluate", { expression }, snapshot),
   );
 
   server.registerTool(
@@ -746,7 +818,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...snapshotOption,
       },
     },
-    async ({ key, snapshot }) => act("press_key", { key }, snapshot),
+    async ({ key, snapshot }, extra) => act(extra, "press_key", { key }, snapshot),
   );
 
   server.registerTool(
@@ -761,8 +833,9 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...snapshotOption,
       },
     },
-    async ({ direction, amount, snapshot }) =>
+    async ({ direction, amount, snapshot }, extra) =>
       act(
+        extra,
         direction === "up" ? "scroll_up" : "scroll_down",
         amount === undefined ? {} : { amount },
         snapshot,
@@ -796,7 +869,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         "Point every later action at another tab. The tab does not need to be on screen: actions work on background tabs too. It comes to the front only while the user is watching the tab you leave; otherwise the work goes on without moving their screen.",
       inputSchema: { tab_id: z.number().describe("A tab id from browser_tabs.") },
     },
-    async ({ tab_id }) => act("switch_tab", { tab_id }),
+    async ({ tab_id }, extra) => act(extra, "switch_tab", { tab_id }),
   );
 
   server.registerTool(

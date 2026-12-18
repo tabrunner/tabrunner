@@ -28,6 +28,9 @@ const bootstrapFailed = join(runtimeDir, "initialize-failed");
 const pauseInitialize = join(runtimeDir, "pause-next-initialize");
 const initializePaused = join(runtimeDir, "initialize-paused");
 const releaseInitialize = join(runtimeDir, "release-initialize");
+const secretsFile = join(runtimeDir, "secrets.env");
+const secretValue = "smoke-pass-4f2c";
+await writeFile(secretsFile, `SMOKE_PASSWORD=${secretValue}\n`);
 const preload = join(runtimeDir, "fail-upstream.ts");
 await Bun.write(
   preload,
@@ -83,6 +86,7 @@ const env = {
   TABRUNNER_BRIDGE_PING_MS: "150",
   TABRUNNER_BRIDGE_LEASE_MS: "1000",
   TABRUNNER_BRIDGE_IDLE_MS: "500",
+  TABRUNNER_SECRETS_FILE: secretsFile,
 };
 const clients: Client[] = [];
 const requests: BridgeRequest[] = [];
@@ -579,6 +583,26 @@ try {
     data: { pageContent: "[ref=e1] button" },
   });
   await direct;
+  const typed = call(second.client, "browser_fill", { ref: "e1", secret: "SMOKE_PASSWORD" });
+  const typeRequest = await request("browserAct");
+  check(
+    "a secret's value goes only to the extension, with the map it masks",
+    JSON.stringify(typeRequest.params.args) === JSON.stringify({ ref: "e1", text: secretValue }) &&
+      JSON.stringify(typeRequest.params.secrets) ===
+        JSON.stringify({ SMOKE_PASSWORD: secretValue }),
+  );
+  reply(typeRequest, { ok: true, data: { pageContent: `textbox value="${secretValue}"` } });
+  const typedAnswer = await typed;
+  check(
+    "the client reads the secret's name, never its value",
+    typedAnswer.includes("<secret>SMOKE_PASSWORD</secret>") && !typedAnswer.includes(secretValue),
+  );
+  check(
+    "an unknown secret name fails before reaching the browser",
+    (await call(second.client, "browser_type", { secret: "NOPE" })).includes(
+      "Use one of these names: SMOKE_PASSWORD",
+    ) && !requests.some((r) => r.method === "browserAct"),
+  );
   const click = call(second.client, "browser_click", { ref: "e1", snapshot: false });
   const clickRequest = await request("browserAct");
   check(
