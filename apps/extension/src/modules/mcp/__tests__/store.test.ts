@@ -14,7 +14,7 @@ import {
 
 describe("validOutboundUrl", () => {
   it("allows https anywhere and http only on loopback", () => {
-    expect(validOutboundUrl("https://api.aboard.sh/mcp")).toBe(true);
+    expect(validOutboundUrl("https://api.example.com/mcp")).toBe(true);
     expect(validOutboundUrl("http://127.0.0.1:8931/mcp")).toBe(true);
     expect(validOutboundUrl("http://localhost:3000")).toBe(true);
     expect(validOutboundUrl("http://[::1]:8931")).toBe(true);
@@ -26,22 +26,22 @@ describe("validOutboundUrl", () => {
 
 describe("server registry", () => {
   it("saves, normalizes whitespace, and mints ids and createdAt", async () => {
-    const saved = await saveServer({ name: "  Aboard  ", url: "https://api.aboard.sh/mcp" });
+    const saved = await saveServer({ name: "  Inbox  ", url: "https://api.example.com/mcp" });
     expect(saved.ok).toBe(true);
     if (!saved.ok) return;
-    expect(saved.server.name).toBe("Aboard");
+    expect(saved.server.name).toBe("Inbox");
     expect(saved.server.id).toBeTruthy();
     expect(saved.server.enabled).toBe(true);
 
     const edited = await saveServer({
       id: saved.server.id,
-      name: "Aboard",
-      url: "https://api.aboard.sh/v2",
+      name: "Inbox",
+      url: "https://api.example.com/v2",
     });
     expect(edited.ok).toBe(true);
     const all = await listMcpServers();
     expect(all).toHaveLength(1);
-    expect(all[0]!.url).toBe("https://api.aboard.sh/v2");
+    expect(all[0]!.url).toBe("https://api.example.com/v2");
     // An edit keeps the original creation time.
     expect(all[0]!.createdAt).toBe(saved.server.createdAt);
   });

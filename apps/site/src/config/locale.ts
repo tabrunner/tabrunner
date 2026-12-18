@@ -2,8 +2,8 @@
  * Where each language lives in the URL.
  *
  * The family's frozen signatures (`localeSegment`, `localePrefix`, `localePath`, `splitLocalePath`,
- * `ogLocale`, `htmlLang`) — same names and same behaviour as aboard, featury and whatsapi, so
- * anyone who has read one has read all of them.
+ * `ogLocale`, `htmlLang`) keep the same names and behaviour as our other sites, so anyone who
+ * has read one has read all of them.
  *
  * Why this exists: one address serving three languages by sniffing `navigator` cannot be indexed.
  * A crawler fetches it once, and whichever language it happened to receive is the only thing that

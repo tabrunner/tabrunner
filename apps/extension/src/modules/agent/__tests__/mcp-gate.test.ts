@@ -37,7 +37,7 @@ describe("isGatedTool", () => {
   });
 
   it("gates every remote tool by prefix, whatever a server claims", () => {
-    expect(isGatedTool("mcp__aboard__search")).toBe(true);
+    expect(isGatedTool("mcp__inbox__search")).toBe(true);
     expect(isGatedTool("mcp__a__b__c")).toBe(true);
     // The Anthropic OAuth wire prefixes tool names with custom_, but the
     // adapter strips that before replay — the loop only ever judges bare names.

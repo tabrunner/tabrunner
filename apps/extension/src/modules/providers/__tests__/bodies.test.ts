@@ -399,9 +399,7 @@ describe("external (remote MCP) tool schemas", () => {
     required: ["query"],
     $schema: "https://json-schema.org/draft/2020-12/schema",
   };
-  const tools: ToolDef[] = [
-    { name: "mcp__aboard__search", description: "Search.", params: schema },
-  ];
+  const tools: ToolDef[] = [{ name: "mcp__inbox__search", description: "Search.", params: schema }];
 
   it("rides through OpenAI parameters with all keywords preserved", async () => {
     const body = await captureBody(base, messages, tools);

@@ -4,7 +4,7 @@ import { MAX_MCP_NAME_CHARS } from "../types";
 
 describe("sanitizeToken", () => {
   it("keeps name characters and collapses the rest", () => {
-    expect(sanitizeToken("Aboard Tools! v2")).toBe("Aboard_Tools_v2");
+    expect(sanitizeToken("Inbox Tools! v2")).toBe("Inbox_Tools_v2");
   });
 
   it("trims edge separators and collapses runs (forged `__` must not fake structure)", () => {
@@ -19,7 +19,7 @@ describe("sanitizeToken", () => {
 
 describe("exposedToolName", () => {
   it("follows the mcp__server__tool convention", () => {
-    expect(exposedToolName("aboard", "search_mail")).toBe("mcp__aboard__search_mail");
+    expect(exposedToolName("inbox", "search_mail")).toBe("mcp__inbox__search_mail");
   });
 
   it("stays under the wire budget even with Anthropic's OAuth prefix in mind", () => {

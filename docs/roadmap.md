@@ -303,7 +303,7 @@ BACK, and nothing comes back. Today the loop only retries what was refused — a
 a run that simply never ends, until the user stops it by hand. The fix is a watchdog that aborts
 after ~60s without bytes and lets the loop's transient path retry.
 
-**The shape is already proven, courtesy of olhary's finish pass (their `0837c94e`):** a
+**The shape is already proven, by a sibling app's finish pass:** a
 provider-agnostic wrapper applied at stream construction, never inside one transport; the caller's
 signal bridged via `AbortSignal.any([callerSignal, watchdogController.signal])` — which also covers
 the race where the caller's signal is ALREADY aborted and fires no event for a listener; idle
