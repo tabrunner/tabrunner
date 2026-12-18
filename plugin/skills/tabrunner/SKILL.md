@@ -59,18 +59,20 @@ Driving yourself:
 | `browser_click(ref)`                              | Click by ref, as a real trusted event.                                                          |
 | `browser_type(text or secret)`                    | Type into whatever is focused. Click the field first.                                           |
 | `browser_fill(ref, text or secret)`               | Set a field's value by ref. Lands where typed keystrokes don't; `""` clears.                    |
-| `browser_save_secret(name, secret or value)`      | Save a key the page showed to the project's `.env`, by name.                                    |
+| `save_secret(name, secret or value)`              | Save a key a page showed to the project's `.env`, by name.                                      |
 | `browser_evaluate(js)`                            | Run JS in the page: attributes, shadow DOM, the page's own fetch. Bounded, credential-stripped. |
 | `browser_press_key(key)`                          | `Enter`, `Escape`, `Tab`, an arrow.                                                             |
 | `browser_scroll(direction, amount?)`              | Below the fold isn't in a snapshot until you scroll to it.                                      |
 | `browser_tabs(query?)` / `browser_switch_tab(id)` | Find another tab (filter it with `query`) and re-target every later action at it.               |
 | `browser_end()`                                   | Hand the browser back. Always call it when you're done.                                         |
 
-**Passwords and keys go by name.** Never write one into `run`, `text` or your reply. A snapshot
-shows a key the page created as `<secret>hidden-1</secret>`: save it to the project with
-`browser_save_secret(name, secret: "hidden-1")`. Type one with `browser_fill(ref, secret: name)`,
-using a `hidden-N`, a saved name or a name in the project's `.env`. When you read a secret the
-snapshot did not hide, save it with `value`, so later answers stop showing it.
+**Passwords and keys go by name.** Never write a value into `run`, `text` or your reply. Write
+`<secret>STAGING_PASSWORD</secret>` in a `run` task, with a name from the project's `.env`, and
+TabRunner types the value without its AI seeing it. A key a page created shows as
+`<secret>hidden-1</secret>` in the run's answer or a snapshot: save it to the project with
+`save_secret(name, secret: "hidden-1")`. Under direct control, type one with
+`browser_fill(ref, secret: name)`. When you read a secret that was not hidden, save it with
+`value`, so later answers stop showing it.
 
 **Refs belong to the snapshot that made them.** Every action returns the page it produced. Act on
 that, never on a ref you read two actions ago. Pass `snapshot: false` to get only the action's

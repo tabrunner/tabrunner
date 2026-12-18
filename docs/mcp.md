@@ -119,35 +119,41 @@ Clients share a broker when their bridge protocol matches. Their package version
 ### Passwords and keys
 
 There is nothing to set up. Your client works with names, and the values stay on your computer:
-they never show up in its chat or in TabRunner's history.
+they never show up in its chat, in TabRunner's chat or in its history.
 
-When a site shows a new key, the snapshot shows `<secret>hidden-1</secret>` in its place. Save it
-to your project:
+To have TabRunner sign in or paste a key, write the name from your project's `.env` in the task:
 
 ```text
-browser_save_secret(name: "STRIPE_SECRET_KEY", secret: "hidden-1")
+run(task: "Sign in to staging as admin with <secret>STAGING_PASSWORD</secret>")
+```
+
+TabRunner types the real password. Its AI only ever sees the name.
+
+When a site shows a new key, TabRunner's answer shows `<secret>hidden-1</secret>` in its place.
+Save it to your project:
+
+```text
+save_secret(name: "STRIPE_SECRET_KEY", secret: "hidden-1")
 ```
 
 TabRunner adds `STRIPE_SECRET_KEY` to the `.env` in the folder your client runs in, which is your
 project. If git would commit that file, the answer says so.
 
-To type a password or key into a page, pass its name instead of the text:
+Direct control works the same way. Pass the name instead of the text:
 
 ```text
 browser_fill(ref: "e12", secret: "STAGING_PASSWORD")
 ```
 
-The name can be a `hidden-N` from the page, a name you saved, or a name in the project's `.env`.
+The name can be a `hidden-N` from a page, a name you saved, or a name in the project's `.env`.
+`steer` and `answer` take `<secret>NAME</secret>` too.
 
 - TabRunner spots keys by their shape: long strings that mix upper case, lower case and digits,
   plus AWS key ids, JWTs and a few vendor formats. A short password shown as plain text can slip
   through. When you read one, save it with `value` instead of `secret`, and later answers show its
   name instead.
 - A long mixed-case id, like a document id in a link, can get hidden too. Click its link by ref.
-- `hidden-N` names last until `browser_end`, or until the session times out.
-- Only direct control spots and types secrets. Never put a password in a `run` task. Sign in with
-  `browser_start` and `browser_fill`, call `browser_end`, then `run` continues in the same
-  signed-in tab.
+- `hidden-N` names last until your client disconnects.
 - A screenshot is a picture, so it shows what is on screen.
 - Your client can still open `.env` with its own tools. Block that file in its permissions if you
   want the values kept away from its model entirely.
@@ -182,7 +188,7 @@ opens a direct-control session, and every `browser_*` tool drives the real tab:
 | `browser_click(ref)`                                  | Click by ref with a real trusted event, not a synthetic dispatch.                                                                                                             |
 | `browser_type(text or secret)`                        | Type into whatever is focused (click the field first). `secret` types a [password by name](#passwords-and-keys).                                                              |
 | `browser_fill(ref, text or secret)`                   | Set a field's value by ref. Works where typed keystrokes don't; `""` clears. `secret` fills a [password by name](#passwords-and-keys).                                        |
-| `browser_save_secret(name, secret or value)`          | Save a key the page showed to the project's `.env`, [by name](#passwords-and-keys).                                                                                           |
+| `save_secret(name, secret or value)`                  | Save a key a page showed to the project's `.env`, [by name](#passwords-and-keys).                                                                                             |
 | `browser_evaluate(expression)`                        | Run JS in the page for attributes, shadow DOM and the page's own fetch. Bounded, credential-stripped.                                                                         |
 | `browser_press_key(key)`                              | `Enter`, `Escape`, `Tab`, an arrow.                                                                                                                                           |
 | `browser_scroll(direction, amount?)`                  | Content below the fold isn't in a snapshot until you scroll to it.                                                                                                            |
