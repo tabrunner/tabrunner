@@ -9,12 +9,14 @@ import { parseEnv } from "node:util";
  */
 export type Secrets = Record<string, string>;
 
-// The extension keeps a twin in apps/extension/src/modules/bridge/secrets.ts: this package ships alone.
+// The extension keeps a twin in apps/extension/src/lib/secrets.ts: this package ships alone.
 
 /** Where a call carries the values the extension needs to type. */
 export const SECRETS_META = "app.tabrunner/secrets";
 /** Where the broker hands a saved value back to the proxy, which writes it. */
 export const SAVED_META = "app.tabrunner/saved-secret";
+/** How a task, a note or an answer names a secret for TabRunner's agent to type. */
+export const MARKER = /<secret>([\w-]+)<\/secret>/g;
 /** What the extension names a key it found on the page. Only the extension knows its value. */
 export const HIDDEN = /^hidden-\d+$/;
 /** A name a .env line can hold. */

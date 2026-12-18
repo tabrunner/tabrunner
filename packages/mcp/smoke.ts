@@ -540,8 +540,16 @@ try {
   reply(cancelRequest, { stopped: true, panelBusy: false });
   check("stop returns its owner-scoped receipt", (await cancel).includes("Stopped"));
 
-  const queued = call(second.client, "run", { task: "B queued task" });
+  const queued = call(second.client, "run", {
+    task: "B queued task, sign in with <secret>SMOKE_PASSWORD</secret>",
+  });
   const queuedRequest = await request("run");
+  check(
+    "a run's task names a secret and its value rides along out of sight",
+    queuedRequest.params.task === "B queued task, sign in with <secret>SMOKE_PASSWORD</secret>" &&
+      JSON.stringify(queuedRequest.params.secrets) ===
+        JSON.stringify({ SMOKE_PASSWORD: secretValue }),
+  );
   reply(queuedRequest, { runId: "b2", conversationId: "cb", queued: 2 });
   check("queued receipt stays queued", (await queued).includes("Queued at position 2"));
   emit(bRequest.clientId, "b1", "cb", {
@@ -606,17 +614,16 @@ try {
     ) && !requests.some((r) => r.method === "browserAct"),
   );
   const pageKey = "generated-page-key-77";
-  const save = call(second.client, "browser_save_secret", {
+  const save = call(second.client, "save_secret", {
     name: "NEW_KEY",
     secret: "hidden-1",
   });
-  const saveRequest = await request("browserAct");
+  const saveRequest = await request("saveSecret");
   check(
     "saving sends only the page's marker to the extension",
-    JSON.stringify(saveRequest.params.args) ===
-      JSON.stringify({ name: "NEW_KEY", secret: "hidden-1" }),
+    JSON.stringify(saveRequest.params) === JSON.stringify({ name: "NEW_KEY", secret: "hidden-1" }),
   );
-  reply(saveRequest, { ok: true, data: { value: pageKey } });
+  reply(saveRequest, { value: pageKey });
   const saveAnswer = await save;
   const savedEnv = await readFile(projectEnv, "utf8");
   check(

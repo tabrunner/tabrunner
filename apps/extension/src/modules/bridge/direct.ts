@@ -24,7 +24,7 @@ import { createLogger, truncate } from "@/lib/logger";
 import { defaultStartUrl } from "@/lib/prefs";
 import { createWriteQueue } from "@/lib/storage";
 import type { TabId } from "@/shared/types";
-import { hideArgs, hideDeep, hideSecrets, type Secrets } from "./secrets";
+import { hideArgs, hideResult } from "@/lib/secrets";
 
 const log = createLogger("bridge");
 const MUTATING = new Set([
@@ -46,14 +46,14 @@ export class DirectSession {
   constructor(
     private readonly ownerId: string,
     private readonly onClose?: (run: ActiveRun) => void,
+    /** The client's secrets, shared with its delegated runs. */
+    private readonly secrets = new Map<string, string>(),
   ) {}
 
   private tabId: TabId | null = null;
   private unactedTabId: TabId | null = null;
   private starterTab = false;
   private sessionDriver: BrowserDriver | null = null;
-  /** Name to value: hidden-N keys found on its pages, names saved or typed. Gone at the end. */
-  private readonly secrets = new Map<string, string>();
   private claim: ActiveRun | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
   private readonly serialize = createWriteQueue();
@@ -118,20 +118,13 @@ export class DirectSession {
     });
   }
 
-  act(
-    tool: string,
-    args: Record<string, unknown>,
-    withSnapshot = true,
-    sent: Secrets = {},
-  ): Promise<ToolResult> {
+  act(tool: string, args: Record<string, unknown>, withSnapshot = true): Promise<ToolResult> {
     return this.serialize(async () => {
       const run = this.claim;
       if (!run || !this.sessionDriver) throw new Error(i18n.t("errors.noActiveTab"));
       run.controller.signal.throwIfAborted();
       this.clearIdle();
       try {
-        for (const [name, value] of Object.entries(sent)) this.secrets.set(name, value);
-        if (tool === "save_secret") return await this.saveSecret(run, args);
         const typed = this.withSecretText(args);
         if (typeof typed === "string") return { ok: false, error: typed };
         const result = await this.execute(tool, args, true, typed);
@@ -182,7 +175,6 @@ export class DirectSession {
       } finally {
         this.claim = null;
         this.sessionDriver = null;
-        this.secrets.clear();
         this.tabId = null;
         this.unactedTabId = null;
         this.starterTab = false;
@@ -284,11 +276,7 @@ export class DirectSession {
     );
     if (raw.ok && MUTATING.has(tool)) this.unactedTabId = null;
     // Nothing leaves with a secret in it: not the client's answer, not the panel's history.
-    const result: ToolResult = {
-      ...raw,
-      data: hideDeep(raw.data, this.secrets),
-      ...(raw.error ? { error: hideSecrets(raw.error, this.secrets) } : {}),
-    };
+    const result = hideResult(raw, this.secrets);
     if (record) {
       const detail = formatDetail(tool, result, args);
       await appendMessageTo(run.conversationId, {
@@ -314,25 +302,6 @@ export class DirectSession {
     return value === undefined ? notInSession(args.secret) : { ...args, text: value };
   }
 
-  /** Keep a page's key under its .env name and hand the value to the daemon, which writes it. */
-  private async saveSecret(run: ActiveRun, args: Record<string, unknown>): Promise<ToolResult> {
-    const name = typeof args.name === "string" ? args.name : "";
-    const marker = typeof args.secret === "string" ? args.secret : "";
-    const value = typeof args.value === "string" ? args.value : this.secrets.get(marker);
-    if (!name || !value) return { ok: false, error: notInSession(marker) };
-    this.secrets.set(name, value);
-    await appendMessageTo(run.conversationId, {
-      id: crypto.randomUUID(),
-      role: "step",
-      tool: "save_secret",
-      content: i18n.t("errors.secretSaved", { name }),
-      args: { name },
-      ok: true,
-      timestamp: Date.now(),
-    });
-    return { ok: true, data: { value } };
-  }
-
   private clearIdle(): void {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
@@ -347,8 +316,8 @@ export class DirectSession {
 }
 
 /** For the MCP client, which reads English like every other bridge error. */
-function notInSession(name: string): string {
-  return `There is no ${name || "secret"} in this session. The page may have changed: take a new snapshot and use the hidden-N it shows.`;
+export function notInSession(name: string): string {
+  return `There is no ${name || "secret"} for this MCP client. Use a hidden-N from the latest snapshot or from the run's answer, or a name you saved.`;
 }
 
 function alreadyRunning(run: ActiveRun): string {
