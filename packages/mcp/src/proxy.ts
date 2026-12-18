@@ -15,7 +15,18 @@ import { config } from "./config";
 import { discoverBroker, type BrokerMetadata } from "./runtime";
 import { BridgeLink, NOT_CONNECTED } from "./link";
 import { createBridgeServer } from "./server";
-import { loadSecrets, maskSecrets, SECRETS_META } from "./secrets";
+import {
+  committable,
+  HIDDEN,
+  maskSecrets,
+  projectEnvFile,
+  readEnv,
+  SAVED_META,
+  saveToEnv,
+  type Secrets,
+  secretsFrom,
+  SECRETS_META,
+} from "./secrets";
 
 interface Upstream {
   client: Client;
@@ -36,9 +47,9 @@ export async function runProxy(): Promise<void> {
   let upstream: Upstream | null = null;
   let offline: Promise<Client> | undefined;
   const offlineLink = new BridgeLink();
-  // Read here, not in the shared broker: each client's config names its own file.
-  const secrets = loadSecrets();
-  const hasSecrets = Object.keys(secrets).length > 0;
+  // Values this client typed or saved. Read and written here, not in the shared broker: only
+  // this process runs in the client's project, next to its .env.
+  const known: Secrets = {};
 
   function offlineClient(error: unknown): Promise<Client> {
     offlineLink.problem = error instanceof Error ? error.message : String(error);
@@ -160,27 +171,74 @@ export async function runProxy(): Promise<void> {
       return (await offlineClient(error)).listTools(request.params, { signal: extra.signal });
     }
   });
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
-    masked(await callTool(request, extra)),
-  );
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const typed = withSecret(request.params);
+    if (typeof typed === "string") return answer(typed, true);
+    return masked(saved(await callTool(typed, extra)));
+  });
+
+  type TextAnswer = { content: { type: "text"; text: string }[]; isError?: true };
+  function answer(text: string, isError?: true): TextAnswer {
+    return { content: [{ type: "text", text }], ...(isError ? { isError } : {}) };
+  }
+
+  /**
+   * A name the page did not produce comes from what this client saved, then the project's .env.
+   * Its value rides along in `_meta` for the extension to type. hidden-N values never leave it.
+   */
+  function withSecret(params: CallToolRequest["params"]): CallToolRequest["params"] | string {
+    const secret = params.arguments?.secret;
+    if (!["browser_type", "browser_fill"].includes(params.name) || typeof secret !== "string")
+      return params;
+    if (HIDDEN.test(secret)) return params;
+    const env = readEnv();
+    const value = known[secret] ?? env[secret];
+    if (value === undefined) {
+      const names = [...new Set([...Object.keys(known), ...Object.keys(env)])];
+      return names.length
+        ? `There is no secret named "${secret}". Use one of these: ${names.join(", ")}. A key the page showed is named hidden-1, hidden-2 and so on in the snapshot.`
+        : `There is no secret named "${secret}", and ${projectEnvFile()} has none. Save one from the page with browser_save_secret, or ask the user to add it to that .env.`;
+    }
+    known[secret] = value;
+    return { ...params, _meta: { ...params._meta, [SECRETS_META]: { [secret]: value } } };
+  }
+
+  /** A value the extension saved goes into the project's .env, and only its name goes on. */
+  function saved<R extends { _meta?: Record<string, unknown> }>(result: R): R | TextAnswer {
+    const [entry] = Object.entries(secretsFrom(result._meta, SAVED_META));
+    if (!entry) return result;
+    const [name, value] = entry;
+    const file = projectEnvFile();
+    try {
+      saveToEnv(name, value, file);
+    } catch (error) {
+      return answer(
+        `${name} was not saved to ${file}: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
+    }
+    known[name] = value;
+    const warning = committable(file)
+      ? ` Git would commit ${file}: add .env to .gitignore before the next commit.`
+      : "";
+    return answer(`Saved ${name} to ${file}. Type it anywhere with secret: "${name}".${warning}`);
+  }
 
   /** No answer leaves this proxy with a secret's value in its text. */
   function masked<T extends object>(result: T): T {
-    if (!hasSecrets || !("content" in result) || !Array.isArray(result.content)) return result;
+    if (!Object.keys(known).length || !("content" in result) || !Array.isArray(result.content))
+      return result;
     return {
       ...result,
       content: result.content.map((block: unknown) =>
         block && typeof block === "object" && "text" in block && typeof block.text === "string"
-          ? { ...block, text: maskSecrets(block.text, secrets) }
+          ? { ...block, text: maskSecrets(block.text, known) }
           : block,
       ),
     };
   }
 
-  async function callTool(request: CallToolRequest, extra: { signal: AbortSignal }) {
-    const params = hasSecrets
-      ? { ...request.params, _meta: { ...request.params._meta, [SECRETS_META]: secrets } }
-      : request.params;
+  async function callTool(params: CallToolRequest["params"], extra: { signal: AbortSignal }) {
     const reportsStatus = ["health", "get_status"].includes(params.name);
     let current: Upstream;
     try {

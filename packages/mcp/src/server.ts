@@ -9,7 +9,7 @@ import {
   QUICK_TIMEOUT_MS,
 } from "./link";
 import type { BridgeProviderInfo, BridgeStatus, CaptureResult } from "./protocol";
-import { type Secrets, secretsFrom } from "./secrets";
+import { HIDDEN, SAVED_META, SECRET_NAME, type Secrets, secretsFrom } from "./secrets";
 // One source of truth for the version, exactly as the extension does it.
 import pkg from "../package.json" with { type: "json" };
 
@@ -180,7 +180,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       description:
         "Check that the browser agent is reachable before driving it. Reports whether the TabRunner extension is connected to this bridge, which extension it is, whether it has a provider ready to think with, and what to do when any of that is missing. Call this first, and again after any connection error.",
     },
-    async (extra) => {
+    async () => {
       const provider = link.connected ? await providerInfo() : null;
       const lines = [
         `connected: ${link.connected}`,
@@ -190,11 +190,6 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       ];
       if (provider) lines.push(`provider: ${describeProvider(provider)}`);
       else if (link.connected) lines.push("provider: not confirmed");
-      const secretNames = Object.keys(secretsFrom(extra._meta));
-      if (secretNames.length)
-        lines.push(
-          `secrets: ${secretNames.join(", ")} (type one with browser_fill or browser_type's secret)`,
-        );
 
       if (link.problem) lines.push("", link.problem);
       else if (!link.connected) lines.push("", NOT_CONNECTED);
@@ -546,7 +541,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       ),
   };
 
-  /** Sent with every direct request, so the extension keeps the values out of its history. */
+  /** The value the proxy attached for a typed secret: the extension types it and hides it. */
   function withSecrets(extra: CallExtra): { secrets?: Secrets } {
     const secrets = secretsFrom(extra._meta);
     return Object.keys(secrets).length ? { secrets } : {};
@@ -610,34 +605,22 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     .string()
     .optional()
     .describe(
-      "The name of a password or key from the user's secrets file, e.g. STAGING_PASSWORD. TabRunner types its value, and neither chat ever shows it. health lists the names.",
+      "Type a password or key without it entering this chat: a hidden-N the snapshot shows in place of a key, a name you saved with browser_save_secret, or a name from the project's .env.",
     );
 
   /**
-   * The one place a secret's name becomes its value, right before it leaves for the browser.
-   * ponytail: direct control only. A delegated run would need the map threaded through submitRun
-   * and the names in its prompt; sign in directly, then run.
+   * Exactly one of text or secret. The value behind a secret is resolved past the model.
+   * ponytail: direct control only. A delegated run would need the session's secrets in its loop.
    */
-  function secretOrText(
+  function textOrSecret(
     body: string | undefined,
     secret: string | undefined,
-    extra: CallExtra,
-  ): { text: string } | { error: string } {
-    if (secret === undefined) {
-      return body === undefined
-        ? { error: "Pass text or secret, then try again." }
-        : { text: body };
-    }
-    if (body !== undefined) return { error: "Pass text or secret, not both." };
-    const secrets = secretsFrom(extra._meta);
-    const value = secrets[secret];
-    if (value !== undefined) return { text: value };
-    const names = Object.keys(secrets);
-    return {
-      error: names.length
-        ? `There is no secret named "${secret}". Use one of these names: ${names.join(", ")}.`
-        : "No secrets are set up for this MCP client. The user adds TABRUNNER_SECRETS_FILE (the path to a .env file) to this MCP server's env in the client config, then restarts the client.",
-    };
+  ): { text: string } | { secret: string } | { error: string } {
+    if (secret !== undefined && body !== undefined)
+      return { error: "Pass text or secret, not both." };
+    if (secret !== undefined) return { secret };
+    if (body !== undefined) return { text: body };
+    return { error: "Pass text or secret, then try again." };
   }
 
   server.registerTool(
@@ -653,7 +636,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         ...tabInputs,
       },
     },
-    async ({ goal, url, tab_id, new_tab, background }, extra) =>
+    async ({ goal, url, tab_id, new_tab, background }) =>
       withLink(async () => {
         const result = await link.request<{
           data?: unknown;
@@ -668,7 +651,6 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
             ...(background === false ? { background } : {}),
             ...(tab_id === undefined ? {} : { tabId: tab_id }),
             ...(new_tab ? { newTab: true } : {}),
-            ...withSecrets(extra),
           },
           PAGE_TIMEOUT_MS,
         );
@@ -765,7 +747,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       },
     },
     async ({ text: body, secret, snapshot }, extra) => {
-      const typed = secretOrText(body, secret, extra);
+      const typed = textOrSecret(body, secret);
       return "error" in typed ? failure(typed.error) : act(extra, "type", typed, snapshot);
     },
   );
@@ -784,10 +766,53 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       },
     },
     async ({ ref, text: body, secret, snapshot }, extra) => {
-      const typed = secretOrText(body, secret, extra);
+      const typed = textOrSecret(body, secret);
       return "error" in typed
         ? failure(typed.error)
         : act(extra, "fill", { ref, ...typed }, snapshot);
+    },
+  );
+
+  server.registerTool(
+    "browser_save_secret",
+    {
+      ...labels("Save a key to the project", MANAGES),
+      description:
+        "Save a password or key from the page to the project's .env without it entering this chat. Snapshots show anything that looks like a key as <secret>hidden-1</secret>: pass that hidden-1 as secret. When you spot a secret the snapshot did not hide, pass it as value, so no later answer shows it again. Afterwards, type it anywhere with secret: name.",
+      inputSchema: {
+        name: z
+          .string()
+          .regex(SECRET_NAME)
+          .describe("The .env name to save it under, e.g. STRIPE_SECRET_KEY."),
+        secret: z
+          .string()
+          .regex(HIDDEN)
+          .optional()
+          .describe("The hidden-N the snapshot shows in place of the key."),
+        value: z
+          .string()
+          .optional()
+          .describe("A secret you read on the page that the snapshot did not hide."),
+      },
+    },
+    async ({ name, secret, value }) => {
+      if ((secret === undefined) === (value === undefined))
+        return failure("Pass secret or value, not both and not neither.");
+      return withLink(async () => {
+        const result = await link.request<{
+          ok?: boolean;
+          data?: { value?: string };
+          error?: string;
+        }>(
+          "browserAct",
+          { tool: "save_secret", args: { name, ...(secret ? { secret } : { value }) } },
+          PAGE_TIMEOUT_MS,
+        );
+        const saved = result.data?.value;
+        if (result.ok === false || !saved) return failure(result.error ?? "Nothing was saved.");
+        // The proxy writes the value into the project's .env and answers with the name alone.
+        return { ...text(`Saved ${name}.`), _meta: { [SAVED_META]: { [name]: saved } } };
+      });
     },
   );
 

@@ -462,7 +462,6 @@ export class BridgeClient {
           background: params.background !== false,
         },
         conversationId,
-        secretsParam(params.secrets),
       );
       const run = this.direct.run;
       if (!run || this.closed) throw staleRun();
