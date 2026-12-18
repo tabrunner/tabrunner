@@ -262,7 +262,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     {
       ...labels("Run a browser task", ACTS),
       description:
-        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at. Never put a password or key in the task: sign in first with browser_start and browser_fill's secret, call browser_end, then run continues in that signed-in tab.",
+        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at. Never write a password or key in the task: write <secret>NAME</secret> with its name from the project's .env (or one you saved), and TabRunner types the value without anyone seeing it. Keys the task meets come back as <secret>hidden-N</secret>: save one to the project's .env with save_secret.",
       inputSchema: {
         task: z.string().describe("What to do, in plain language."),
         ...tabInputs,
@@ -279,7 +279,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           ),
       },
     },
-    async ({ task, url, tab_id, new_tab, background, images }) =>
+    async ({ task, url, tab_id, new_tab, background, images }, extra) =>
       withLink(async () => {
         const result = await link.request<{
           runId: string;
@@ -288,6 +288,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         }>("run", {
           task,
           agent: clientName(),
+          ...withSecrets(extra),
           ...(url ? { url } : {}),
           ...(background === undefined ? {} : { background }),
           ...(tab_id === undefined ? {} : { tabId: tab_id }),
@@ -380,7 +381,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           ),
       },
     },
-    async ({ text: answerText, confirmation_id, approve }) =>
+    async ({ text: answerText, confirmation_id, approve }, extra) =>
       withLink(async () => {
         const result = await link.request<
           | { resumed: true }
@@ -394,6 +395,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           confirmationId: confirmation_id,
           approve,
           agent: clientName(),
+          ...withSecrets(extra),
         });
         if ("resumed" in result)
           return text("Answered. The task continues on the same tab. Follow it with get_status.");
@@ -415,9 +417,9 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
         "Send a note into a task that is already running, such as a correction, an extra constraint or a change of approach. It lands between tool calls, so the task absorbs it without restarting. Use this instead of stop+run when the goal is still the same.",
       inputSchema: { text: z.string().describe("The note for the running agent.") },
     },
-    async ({ text: note }) =>
+    async ({ text: note }, extra) =>
       withLink(async () => {
-        await link.request("steer", { text: note });
+        await link.request("steer", { text: note, ...withSecrets(extra) });
         return text("Sent. It arrives between the next tool calls.");
       }),
   );
@@ -605,12 +607,11 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     .string()
     .optional()
     .describe(
-      "Type a password or key without it entering this chat: a hidden-N the snapshot shows in place of a key, a name you saved with browser_save_secret, or a name from the project's .env.",
+      "Type a password or key without it entering this chat: a hidden-N a snapshot shows in place of a key, a name you saved with save_secret, or a name from the project's .env.",
     );
 
   /**
    * Exactly one of text or secret. The value behind a secret is resolved past the model.
-   * ponytail: direct control only. A delegated run would need the session's secrets in its loop.
    */
   function textOrSecret(
     body: string | undefined,
@@ -774,11 +775,11 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
   );
 
   server.registerTool(
-    "browser_save_secret",
+    "save_secret",
     {
       ...labels("Save a key to the project", MANAGES),
       description:
-        "Save a password or key from the page to the project's .env without it entering this chat. Snapshots show anything that looks like a key as <secret>hidden-1</secret>: pass that hidden-1 as secret. When you spot a secret the snapshot did not hide, pass it as value, so no later answer shows it again. Afterwards, type it anywhere with secret: name.",
+        "Save a password or key from a page to the project's .env without it entering this chat. A run's answer and every snapshot show anything that looks like a key as <secret>hidden-1</secret>: pass that hidden-1 as secret. Works during or after a run or a direct session. When you spot a secret that was not hidden, pass it as value, so no later answer shows it again. Afterwards, type it anywhere with secret: name.",
       inputSchema: {
         name: z
           .string()
@@ -788,7 +789,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           .string()
           .regex(HIDDEN)
           .optional()
-          .describe("The hidden-N the snapshot shows in place of the key."),
+          .describe("The hidden-N a run's answer or a snapshot shows in place of the key."),
         value: z
           .string()
           .optional()
@@ -799,17 +800,11 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       if ((secret === undefined) === (value === undefined))
         return failure("Pass secret or value, not both and not neither.");
       return withLink(async () => {
-        const result = await link.request<{
-          ok?: boolean;
-          data?: { value?: string };
-          error?: string;
-        }>(
-          "browserAct",
-          { tool: "save_secret", args: { name, ...(secret ? { secret } : { value }) } },
-          PAGE_TIMEOUT_MS,
+        const { value: saved } = await link.request<{ value: string }>(
+          "saveSecret",
+          { name, ...(secret ? { secret } : { value }) },
+          QUICK_TIMEOUT_MS,
         );
-        const saved = result.data?.value;
-        if (result.ok === false || !saved) return failure(result.error ?? "Nothing was saved.");
         // The proxy writes the value into the project's .env and answers with the name alone.
         return { ...text(`Saved ${name}.`), _meta: { [SAVED_META]: { [name]: saved } } };
       });

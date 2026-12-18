@@ -136,6 +136,8 @@ export interface StartRunOptions {
   onActionApproval?: (
     ask: PlanApprovalPayload & { action: string },
   ) => Promise<PlanApprovalOutcome>;
+  /** An MCP client's secrets: the run sees its page keys only as hidden-N markers. */
+  secrets?: Map<string, string>;
 }
 
 export type StartRunResult = { ok: true } | { ok: false; active: ActiveRun };
@@ -636,6 +638,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         ...(recorder ? { recorder } : {}),
         ...(jev ? { jev } : {}),
         ...(opts.scheduleId ? { scheduleId: opts.scheduleId } : {}),
+        ...(opts.secrets ? { secrets: opts.secrets } : {}),
         images,
         supportsImages: resolvedProvider?.supportsImages,
         history: history.length > 0 ? history : undefined,

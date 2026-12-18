@@ -41,6 +41,7 @@ import type {
   PlanPayload,
 } from "@/shared/protocol";
 import { createLogger, truncate } from "@/lib/logger";
+import { hideResult, hideSecrets, revealSecrets } from "@/lib/secrets";
 import { i18n, currentLanguageName } from "@/i18n";
 import { loadAgentContext } from "@/modules/memory";
 import { listSchedules } from "@/modules/schedule";
@@ -59,7 +60,7 @@ import {
 } from "./tools";
 import type { RunGroup, ToolResult } from "./tools";
 import type { RunOwner } from "./active-runs";
-import { buildSystemPrompt, buildTaskMessage, buildToolDefs } from "./prompt";
+import { buildSystemPrompt, buildTaskMessage, buildToolDefs, SECRETS_SECTION } from "./prompt";
 import { confirmAction, matchesReviewedClick, sameTarget } from "./confirm-step";
 import { reconcilePlan } from "./plan-review";
 import type { ConfirmAsk } from "./confirm-step";
@@ -172,6 +173,8 @@ export interface LoopOptions {
   recorder?: RunRecorder;
   scheduleId?: string;
   jev?: JevConnection;
+  /** An MCP client's secrets: page keys reach the model as hidden-N, typed markers become values. */
+  secrets?: Map<string, string>;
   autoApprovePlan?: boolean;
   mcp?: McpRunSnapshot;
   images?: string[];
@@ -409,6 +412,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     history,
     standingPlan,
     autoApprovePlan = false,
+    secrets,
     contextWindow = DEFAULT_CONTEXT_WINDOW,
     drainInjected,
     drainNotices,
@@ -438,15 +442,19 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   );
 
   const panel = owner === "panel" || owner === undefined;
-  const systemPrompt = buildSystemPrompt(
-    context,
-    currentLanguageName(),
-    supportsImages,
-    schedules,
-    runSkills.applicable,
-    delegateOn,
-  );
-  const taskMessage = buildTaskMessage(task, initial.pageContent, {
+  const systemPrompt = [
+    buildSystemPrompt(
+      context,
+      currentLanguageName(),
+      supportsImages,
+      schedules,
+      runSkills.applicable,
+      delegateOn,
+    ),
+    ...(secrets ? [SECRETS_SECTION] : []),
+  ].join("\n\n");
+  const firstPage = secrets ? hideSecrets(initial.pageContent, secrets) : initial.pageContent;
+  const taskMessage = buildTaskMessage(task, firstPage, {
     previousTabs,
     mode,
     ...(submitPage ? { submitPage } : {}),
@@ -545,9 +553,15 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           typeof ctx.reportCost === "function"
             ? (ctx.reportCost as (usd: number) => void)
             : undefined;
-        const toolCall: ToolCall = { id: callId, name: def.name, args };
+        // A marker the model typed becomes the key on the page, and only there.
+        const typed = def.name === "type" || def.name === "fill" ? args.text : undefined;
+        const pageArgs =
+          secrets && typeof typed === "string"
+            ? { ...args, text: revealSecrets(typed, secrets) }
+            : args;
+        const toolCall: ToolCall = { id: callId, name: def.name, args: pageArgs };
 
-        const result = await executeTool(toolCall, driver, {
+        const raw = await executeTool(toolCall, driver, {
           conversationId,
           runGroup,
           owner,
@@ -562,6 +576,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           },
           ...(recorder ? { recorder } : {}),
         });
+        // Everything after this, the model and the transcript included, sees names, not keys.
+        const result = secrets ? hideResult(raw, secrets) : raw;
         lastToolResult.set(operationId, result);
 
         if (!result.ok) {

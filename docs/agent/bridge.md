@@ -149,22 +149,25 @@ the agent loop uses. Direct actions, start and end are ordered within their clie
 ## Secrets
 
 Values move by name, so no model holds them. The stdio proxy is the only process that runs in the
-client's project, so it owns the project's `.env`. When `browser_type` or `browser_fill` passes a
-name that is not `hidden-N`, the proxy reads it there and sends the value under
-`_meta["app.tabrunner/secrets"]`, which no model sees. The broker forwards it with that one direct
+client's project, so it owns the project's `.env`. It finds the names a call asks for: the `secret`
+argument of `browser_type` and `browser_fill`, and `<secret>NAME</secret>` in the words of `run`,
+`steer` and `answer`. It reads each one that is not `hidden-N` and sends the values under
+`_meta["app.tabrunner/secrets"]`, which no model sees. The broker forwards them with that one
 request.
 
-`DirectSession` keeps a name-to-value map for the session: values it was sent, values saved, and
-every key-shaped string its pages show, which it names `hidden-N` (the shapes live in
-`bridge/secrets.ts`). Every result it returns and every step row it stores goes through that map,
-so the client and the panel see `<secret>NAME</secret>`. The map dies with the session.
+Each `BridgeClient` keeps a name-to-value map: values it was sent, values saved, and every
+key-shaped string its pages show, which it names `hidden-N` (the shapes live in `lib/secrets.ts`).
+Its `DirectSession` and its delegated runs share the map. Every tool result goes through it before
+a model, the client or the transcript sees it, so they read `<secret>NAME</secret>`. A run's agent
+types a marker, and the loop puts the value in only for that call to the page. The step row keeps
+the marker. The map dies with the client.
 
-`browser_save_secret` gets the value back from the extension. The broker moves it into the
-result's `_meta["app.tabrunner/saved-secret"]`, and the proxy writes it to `.env` and answers with
-the name. The proxy also masks every text block with the values it has typed or saved.
+`save_secret` gets the value back from the extension's `saveSecret`, during or after a run. The
+broker moves it into the result's `_meta["app.tabrunner/saved-secret"]`, and the proxy writes it to
+`.env` and answers with the name. The proxy also masks every text block with the values it has
+typed or saved.
 
-Screenshots are not masked. Delegated `run` takes no secrets, and its agent's snapshots are not
-scanned.
+Screenshots are not masked.
 
 ## Readiness and MV3 timing
 

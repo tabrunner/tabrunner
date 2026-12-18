@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hideDeep, hideSecrets, maskSecrets, secretsParam } from "../secrets";
+import { hideDeep, hideSecrets, maskSecrets, revealSecrets, secretsParam } from "../secrets";
 
 /** Made up: a generated key's shape with no vendor prefix, so no secret scanner flags it. */
 const KEY = "tk_9fQ2bL8kZ3vN9pR4tW7yA0cE6gJ1mU5sDx";
@@ -38,5 +38,12 @@ describe("bridge secrets", () => {
       list: [{ note: "key <secret>SHOP_KEY</secret>" }],
       n: 1,
     });
+  });
+
+  it("puts the real value back where a model typed a marker", () => {
+    const session = new Map([["hidden-1", KEY]]);
+    expect(revealSecrets("key: <secret>hidden-1</secret> <secret>hidden-9</secret>", session)).toBe(
+      `key: ${KEY} <secret>hidden-9</secret>`,
+    );
   });
 });

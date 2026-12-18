@@ -1153,7 +1153,6 @@
     "clicked": "Clicou",
     "keyPressed": "Pressionou a tecla",
     "fieldFilled": "Preencheu o campo",
-    "secretSaved": "Enviou {{name}} para o .env do projeto",
     "evaluated": "Executou o script",
     "requestsRead_one": "{{count}} requisição",
     "requestsRead_other": "{{count}} requisições",

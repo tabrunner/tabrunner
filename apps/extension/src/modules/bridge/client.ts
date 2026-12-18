@@ -1,5 +1,6 @@
 import { i18n } from "@/i18n";
 import { createLogger, truncate } from "@/lib/logger";
+import { secretsParam } from "@/lib/secrets";
 import { createWriteQueue } from "@/lib/storage";
 import {
   BRIDGE_DISCONNECTED,
@@ -33,8 +34,7 @@ import {
 } from "@/modules/providers";
 import type { BridgeActive, Event, PlanApprovalOutcome } from "@/shared/protocol";
 import { bridgeThread } from "./config";
-import { DirectSession } from "./direct";
-import { secretsParam } from "./secrets";
+import { DirectSession, notInSession } from "./direct";
 import type { BridgeRunEvent, BridgeStatus, CompactRunEvent } from "./protocol";
 import { applyQuestion, applyStatusEvent, emptyStatus, newRunStatus } from "./status";
 
@@ -57,16 +57,25 @@ export class BridgeClient {
     private readonly onActivity: () => void,
   ) {
     this.thread = bridgeThread(id);
-    this.direct = new DirectSession(id, (run) => {
-      if (this.status.runId === run.id) {
-        this.publish({ type: "done" });
-        this.status.state = "done";
-        this.status.finishedAt = Date.now();
-      }
-      this.clearActivity(run.id);
-    });
+    this.direct = new DirectSession(
+      id,
+      (run) => {
+        if (this.status.runId === run.id) {
+          this.publish({ type: "done" });
+          this.status.state = "done";
+          this.status.finishedAt = Date.now();
+        }
+        this.clearActivity(run.id);
+      },
+      this.secrets,
+    );
   }
 
+  /**
+   * Name to value for this client: keys its runs and direct sessions found on pages (hidden-N),
+   * and names it typed or saved. Shared by both, so a key a run found can be saved after it ends.
+   */
+  private readonly secrets = new Map<string, string>();
   private readonly serialize = createWriteQueue();
   private readonly direct: DirectSession;
   private readonly thread: ReturnType<typeof bridgeThread>;
@@ -85,6 +94,9 @@ export class BridgeClient {
   command(method: string, params: Record<string, unknown>, runId?: string): Promise<unknown> {
     return this.serialize(async () => {
       if (this.closed) throw staleRun();
+      // Values the client resolved from its project, for the names its words carry.
+      for (const [name, value] of Object.entries(secretsParam(params.secrets)))
+        this.secrets.set(name, value);
       switch (method) {
         case "sync": {
           this.status.conversationId ??= await this.thread.get();
@@ -142,10 +154,17 @@ export class BridgeClient {
             str(params.tool),
             args(params.args),
             params.snapshot !== false,
-            secretsParam(params.secrets),
           );
           await this.updateDriving();
           return result;
+        }
+        case "saveSecret": {
+          const name = str(params.name);
+          const marker = str(params.secret);
+          const value = typeof params.value === "string" ? params.value : this.secrets.get(marker);
+          if (!name || !value) throw new BridgeError("no-secret", notInSession(marker));
+          this.secrets.set(name, value);
+          return { value };
         }
         case "browserEnd":
           this.requireActive(runId);
@@ -236,6 +255,7 @@ export class BridgeClient {
         await this.launched;
       }),
     ]);
+    this.secrets.clear();
   }
 
   private async ensureThread(): Promise<string> {
@@ -396,6 +416,7 @@ export class BridgeClient {
         images,
         ...target,
         answerQuestion,
+        secrets: this.secrets,
         onActionApproval: ({ action, site }) => {
           const run = getRunById(runId);
           if (!run || run.controller.signal.aborted) return Promise.resolve({ approved: false });

@@ -189,6 +189,11 @@ The user enabled Jev for routine page actions. When a stretch needs 3 or more cl
 
 Keep reading, extraction, judgment and signing in with you. Never hand over a payment, purchase, message, post, deletion or final submission that commits the user. You take those steps yourself, with "ask_user" first when the task did not explicitly authorize them. Jev's "done" is only a claim: check the snapshot it returns. If it stops short, continue from that page yourself; do not delegate the same goal again.`;
 
+/** For an MCP client's runs, whose page keys reach the model only as markers. */
+export const SECRETS_SECTION = `# Passwords and keys
+
+Passwords and keys show as <secret>NAME</secret>: names in the task, and <secret>hidden-N</secret> for keys found on pages. You never see their values and do not need them. To put one in a field, type or fill that same <secret>NAME</secret>, and the real value goes in. To hand a key to the user, name its <secret>hidden-N</secret> in your answer: they save it from there. Never try to read a value another way.`;
+
 const CONFIRM_SECTION = `# Steps that need a yes
 
 - Set "commits" on the exact click, key press or evaluation that commits the user, even on a reviewed step. If the task named the action, do not call "ask_user" to duplicate a permission card. If the task did not name it, ask with "ask_user" first.

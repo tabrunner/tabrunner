@@ -18,6 +18,7 @@ import { createBridgeServer } from "./server";
 import {
   committable,
   HIDDEN,
+  MARKER,
   maskSecrets,
   projectEnvFile,
   readEnv,
@@ -182,25 +183,39 @@ export async function runProxy(): Promise<void> {
     return { content: [{ type: "text", text }], ...(isError ? { isError } : {}) };
   }
 
+  /** The secrets a call asks TabRunner to type: a `secret` argument, or markers in its words. */
+  function secretNames(params: CallToolRequest["params"]): string[] {
+    const args = params.arguments ?? {};
+    if (["browser_type", "browser_fill"].includes(params.name))
+      return typeof args.secret === "string" ? [args.secret] : [];
+    if (!["run", "steer", "answer"].includes(params.name)) return [];
+    const words = [args.task, args.text].filter((v): v is string => typeof v === "string");
+    return words.flatMap((text) => [...text.matchAll(MARKER)].map(([, name = ""]) => name));
+  }
+
   /**
    * A name the page did not produce comes from what this client saved, then the project's .env.
    * Its value rides along in `_meta` for the extension to type. hidden-N values never leave it.
    */
   function withSecret(params: CallToolRequest["params"]): CallToolRequest["params"] | string {
-    const secret = params.arguments?.secret;
-    if (!["browser_type", "browser_fill"].includes(params.name) || typeof secret !== "string")
-      return params;
-    if (HIDDEN.test(secret)) return params;
+    const names = secretNames(params).filter((name) => !HIDDEN.test(name));
+    if (!names.length) return params;
     const env = readEnv();
-    const value = known[secret] ?? env[secret];
-    if (value === undefined) {
-      const names = [...new Set([...Object.keys(known), ...Object.keys(env)])];
-      return names.length
-        ? `There is no secret named "${secret}". Use one of these: ${names.join(", ")}. A key the page showed is named hidden-1, hidden-2 and so on in the snapshot.`
-        : `There is no secret named "${secret}", and ${projectEnvFile()} has none. Save one from the page with browser_save_secret, or ask the user to add it to that .env.`;
+    const values: Secrets = {};
+    for (const name of names) {
+      const value = known[name] ?? env[name];
+      if (value === undefined) return missingSecret(name, Object.keys(env));
+      values[name] = value;
     }
-    known[secret] = value;
-    return { ...params, _meta: { ...params._meta, [SECRETS_META]: { [secret]: value } } };
+    Object.assign(known, values);
+    return { ...params, _meta: { ...params._meta, [SECRETS_META]: values } };
+  }
+
+  function missingSecret(name: string, envNames: string[]): string {
+    const names = [...new Set([...Object.keys(known), ...envNames])];
+    return names.length
+      ? `There is no secret named "${name}". Use one of these: ${names.join(", ")}. A key a page showed is named hidden-1, hidden-2 and so on.`
+      : `There is no secret named "${name}", and ${projectEnvFile()} has none. Save one from a page with save_secret, or ask the user to add it to that .env.`;
   }
 
   /** A value the extension saved goes into the project's .env, and only its name goes on. */

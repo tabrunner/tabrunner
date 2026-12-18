@@ -1,7 +1,7 @@
 /**
- * Passwords and keys an MCP client moves between pages and its project by name. A direct session
- * keeps the values; everything it returns or stores shows `<secret>NAME</secret>` instead, so
- * neither the client's chat nor the panel's history holds them.
+ * Passwords and keys an MCP client moves between pages and its project by name. The client's
+ * bridge keeps the values; everything its runs and direct sessions return or store shows
+ * `<secret>NAME</secret>` instead, so no model, chat or panel history holds them.
  */
 export type Secrets = Record<string, string>;
 
@@ -27,7 +27,7 @@ export function maskSecrets(text: string, secrets: Secrets): string {
 
 /**
  * Key shapes a site shows right after it creates one. ponytail: fixed patterns, so a short
- * password in plain text gets through (the client flags it with browser_save_secret's value),
+ * password in plain text gets through (the client flags it with save_secret's value),
  * and a long mixed-case id, like a document id in a link, gets hidden. Add a vendor's shape here
  * when it slips past.
  */
@@ -60,6 +60,26 @@ export function hideSecrets(text: string, session: Map<string, string>): string 
     }
     return `<secret>${name}</secret>`;
   });
+}
+
+/** A tool's result as a model and the transcript may see it. */
+export function hideResult<T extends { data?: unknown; error?: string }>(
+  result: T,
+  session: Map<string, string>,
+): T {
+  return {
+    ...result,
+    data: hideDeep(result.data, session),
+    ...(result.error ? { error: hideSecrets(result.error, session) } : {}),
+  };
+}
+
+/** Text a model wrote with `<secret>NAME</secret>` in it, with the real values put back. */
+export function revealSecrets(text: string, session: Map<string, string>): string {
+  return text.replace(
+    /<secret>([\w-]+)<\/secret>/g,
+    (marker, name: string) => session.get(name) ?? marker,
+  );
 }
 
 /** A step's args as the transcript keeps them. */
