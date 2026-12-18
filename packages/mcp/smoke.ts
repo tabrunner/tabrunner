@@ -28,9 +28,10 @@ const bootstrapFailed = join(runtimeDir, "initialize-failed");
 const pauseInitialize = join(runtimeDir, "pause-next-initialize");
 const initializePaused = join(runtimeDir, "initialize-paused");
 const releaseInitialize = join(runtimeDir, "release-initialize");
-const secretsFile = join(runtimeDir, "secrets.env");
+// Each MCP client starts its proxy in its project, so the project's .env is the secret store.
+const projectEnv = join(runtimeDir, ".env");
 const secretValue = "smoke-pass-4f2c";
-await writeFile(secretsFile, `SMOKE_PASSWORD=${secretValue}\n`);
+await writeFile(projectEnv, `SMOKE_PASSWORD=${secretValue}\n`);
 const preload = join(runtimeDir, "fail-upstream.ts");
 await Bun.write(
   preload,
@@ -86,7 +87,6 @@ const env = {
   TABRUNNER_BRIDGE_PING_MS: "150",
   TABRUNNER_BRIDGE_LEASE_MS: "1000",
   TABRUNNER_BRIDGE_IDLE_MS: "500",
-  TABRUNNER_SECRETS_FILE: secretsFile,
 };
 const clients: Client[] = [];
 const requests: BridgeRequest[] = [];
@@ -191,6 +191,7 @@ function startClient(
     command: process.execPath,
     args: [...(faultPreload ? ["--preload", faultPreload] : []), entry],
     env: { ...env, TABRUNNER_BRIDGE_RUNTIME_DIR: runtime },
+    cwd: runtimeDir,
     stderr: "inherit",
   });
   clients.push(client);
@@ -586,8 +587,9 @@ try {
   const typed = call(second.client, "browser_fill", { ref: "e1", secret: "SMOKE_PASSWORD" });
   const typeRequest = await request("browserAct");
   check(
-    "a secret's value goes only to the extension, with the map it masks",
-    JSON.stringify(typeRequest.params.args) === JSON.stringify({ ref: "e1", text: secretValue }) &&
+    "a .env secret's value goes only to the extension, which types it by name",
+    JSON.stringify(typeRequest.params.args) ===
+      JSON.stringify({ ref: "e1", secret: "SMOKE_PASSWORD" }) &&
       JSON.stringify(typeRequest.params.secrets) ===
         JSON.stringify({ SMOKE_PASSWORD: secretValue }),
   );
@@ -600,8 +602,29 @@ try {
   check(
     "an unknown secret name fails before reaching the browser",
     (await call(second.client, "browser_type", { secret: "NOPE" })).includes(
-      "Use one of these names: SMOKE_PASSWORD",
+      "Use one of these: SMOKE_PASSWORD",
     ) && !requests.some((r) => r.method === "browserAct"),
+  );
+  const pageKey = "generated-page-key-77";
+  const save = call(second.client, "browser_save_secret", {
+    name: "NEW_KEY",
+    secret: "hidden-1",
+  });
+  const saveRequest = await request("browserAct");
+  check(
+    "saving sends only the page's marker to the extension",
+    JSON.stringify(saveRequest.params.args) ===
+      JSON.stringify({ name: "NEW_KEY", secret: "hidden-1" }),
+  );
+  reply(saveRequest, { ok: true, data: { value: pageKey } });
+  const saveAnswer = await save;
+  const savedEnv = await readFile(projectEnv, "utf8");
+  check(
+    "a page's key lands in the project's .env, and the client reads only its name",
+    saveAnswer.includes("Saved NEW_KEY to") &&
+      !saveAnswer.includes(pageKey) &&
+      savedEnv.includes(`SMOKE_PASSWORD=${secretValue}`) &&
+      savedEnv.includes(`NEW_KEY='${pageKey}'`),
   );
   const click = call(second.client, "browser_click", { ref: "e1", snapshot: false });
   const clickRequest = await request("browserAct");

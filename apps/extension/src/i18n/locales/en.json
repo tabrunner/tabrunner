@@ -1153,6 +1153,7 @@
     "clicked": "Clicked",
     "keyPressed": "Pressed the key",
     "fieldFilled": "Filled the field",
+    "secretSaved": "Sent {{name}} to the project's .env",
     "evaluated": "Ran the script",
     "requestsRead_one": "{{count}} request",
     "requestsRead_other": "{{count}} requests",
