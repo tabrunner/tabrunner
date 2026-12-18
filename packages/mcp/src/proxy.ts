@@ -6,11 +6,16 @@ import {
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolRequest,
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { config } from "./config";
 import { discoverBroker, type BrokerMetadata } from "./runtime";
 import { BridgeLink, NOT_CONNECTED } from "./link";
 import { createBridgeServer } from "./server";
+import { loadSecrets, maskSecrets, SECRETS_META } from "./secrets";
 
 interface Upstream {
   client: Client;
@@ -31,6 +36,9 @@ export async function runProxy(): Promise<void> {
   let upstream: Upstream | null = null;
   let offline: Promise<Client> | undefined;
   const offlineLink = new BridgeLink();
+  // Read here, not in the shared broker: each client's config names its own file.
+  const secrets = loadSecrets();
+  const hasSecrets = Object.keys(secrets).length > 0;
 
   function offlineClient(error: unknown): Promise<Client> {
     offlineLink.problem = error instanceof Error ? error.message : String(error);
@@ -152,16 +160,36 @@ export async function runProxy(): Promise<void> {
       return (await offlineClient(error)).listTools(request.params, { signal: extra.signal });
     }
   });
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const reportsStatus = ["health", "get_status"].includes(request.params.name);
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
+    masked(await callTool(request, extra)),
+  );
+
+  /** No answer leaves this proxy with a secret's value in its text. */
+  function masked<T extends object>(result: T): T {
+    if (!hasSecrets || !("content" in result) || !Array.isArray(result.content)) return result;
+    return {
+      ...result,
+      content: result.content.map((block: unknown) =>
+        block && typeof block === "object" && "text" in block && typeof block.text === "string"
+          ? { ...block, text: maskSecrets(block.text, secrets) }
+          : block,
+      ),
+    };
+  }
+
+  async function callTool(request: CallToolRequest, extra: { signal: AbortSignal }) {
+    const params = hasSecrets
+      ? { ...request.params, _meta: { ...request.params._meta, [SECRETS_META]: secrets } }
+      : request.params;
+    const reportsStatus = ["health", "get_status"].includes(params.name);
     let current: Upstream;
     try {
       current = await client(true);
       // Only sessions that have never forwarded browser work can change bridges.
       if (current.waitingForExtension && !reportsStatus) throw new Error(NOT_CONNECTED);
     } catch (error) {
-      if (request.params.name === "health") {
-        return (await offlineClient(error)).callTool(request.params);
+      if (params.name === "health") {
+        return (await offlineClient(error)).callTool(params);
       }
       return {
         isError: true,
@@ -169,7 +197,7 @@ export async function runProxy(): Promise<void> {
       };
     }
     try {
-      const result = await current.client.callTool(request.params, undefined, {
+      const result = await current.client.callTool(params, undefined, {
         signal: extra.signal,
         timeout: 90_000,
       });
@@ -185,18 +213,18 @@ export async function runProxy(): Promise<void> {
       if (
         upstream === current &&
         !result.isError &&
-        ["run", "browser_start", "new_conversation"].includes(request.params.name)
+        ["run", "browser_start", "new_conversation"].includes(params.name)
       )
         sessionReset = false;
       return result;
     } catch (error) {
       failed(current, error);
-      if (request.params.name === "health") {
+      if (params.name === "health") {
         return (
           await offlineClient(
             "The local TabRunner bridge stopped answering. Call health again to reconnect.",
           )
-        ).callTool(request.params);
+        ).callTool(params);
       }
       return {
         isError: true,
@@ -208,7 +236,7 @@ export async function runProxy(): Promise<void> {
         ],
       };
     }
-  });
+  }
 
   async function close(): Promise<void> {
     if (closing) return;

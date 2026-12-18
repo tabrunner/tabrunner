@@ -34,6 +34,7 @@ import {
 import type { BridgeActive, Event, PlanApprovalOutcome } from "@/shared/protocol";
 import { bridgeThread } from "./config";
 import { DirectSession } from "./direct";
+import { secretsParam } from "./secrets";
 import type { BridgeRunEvent, BridgeStatus, CompactRunEvent } from "./protocol";
 import { applyQuestion, applyStatusEvent, emptyStatus, newRunStatus } from "./status";
 
@@ -141,6 +142,7 @@ export class BridgeClient {
             str(params.tool),
             args(params.args),
             params.snapshot !== false,
+            secretsParam(params.secrets),
           );
           await this.updateDriving();
           return result;
@@ -460,6 +462,7 @@ export class BridgeClient {
           background: params.background !== false,
         },
         conversationId,
+        secretsParam(params.secrets),
       );
       const run = this.direct.run;
       if (!run || this.closed) throw staleRun();

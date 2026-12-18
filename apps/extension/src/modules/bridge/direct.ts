@@ -24,6 +24,7 @@ import { createLogger, truncate } from "@/lib/logger";
 import { defaultStartUrl } from "@/lib/prefs";
 import { createWriteQueue } from "@/lib/storage";
 import type { TabId } from "@/shared/types";
+import { maskArgs, maskSecrets, type Secrets } from "./secrets";
 
 const log = createLogger("bridge");
 const MUTATING = new Set([
@@ -76,6 +77,7 @@ export class DirectSession {
     agent: string,
     where: { url?: string; background: boolean; tabId?: number; newTab?: boolean },
     conversationId: string,
+    secrets: Secrets = {},
   ): Promise<ToolResult> {
     return this.serialize(async () => {
       const acquired = acquireRun(conversationId, "bridge", this.ownerId);
@@ -102,7 +104,7 @@ export class DirectSession {
         await showAgentIndicator(tabId);
         const tab = await chrome.tabs.get(tabId);
         markRunningTab(run.id, tabId, tab.windowId);
-        const result = await this.execute("snapshot", {});
+        const result = await this.execute("snapshot", {}, true, secrets);
         if (!result.ok) throw new Error(result.error ?? i18n.t("errors.noActiveTab"));
         run.controller.signal.throwIfAborted();
         this.touch();
@@ -115,14 +117,19 @@ export class DirectSession {
     });
   }
 
-  act(tool: string, args: Record<string, unknown>, withSnapshot = true): Promise<ToolResult> {
+  act(
+    tool: string,
+    args: Record<string, unknown>,
+    withSnapshot = true,
+    secrets: Secrets = {},
+  ): Promise<ToolResult> {
     return this.serialize(async () => {
       const run = this.claim;
       if (!run || !this.sessionDriver) throw new Error(i18n.t("errors.noActiveTab"));
       run.controller.signal.throwIfAborted();
       this.clearIdle();
       try {
-        const result = await this.execute(tool, args);
+        const result = await this.execute(tool, args, true, secrets);
         if (run.controller.signal.aborted || !result.ok || !MUTATING.has(tool) || !withSnapshot) {
           return result;
         }
@@ -259,6 +266,7 @@ export class DirectSession {
     tool: string,
     args: Record<string, unknown>,
     record = true,
+    secrets: Secrets = {},
   ): Promise<ToolResult> {
     const run = this.claim;
     if (!run || !this.sessionDriver) throw new Error(i18n.t("errors.noActiveTab"));
@@ -270,18 +278,22 @@ export class DirectSession {
     );
     if (result.ok && MUTATING.has(tool)) this.unactedTabId = null;
     if (record) {
+      // The transcript keeps names, never values: the panel shows it and later runs replay it.
       const detail = formatDetail(tool, result, args);
       await appendMessageTo(run.conversationId, {
         id: crypto.randomUUID(),
         role: "step",
         tool,
-        content: result.ok
-          ? formatSuccessSummary(tool, result.data)
-          : i18n.t("errors.failed", { error: result.error }),
-        args,
+        content: maskSecrets(
+          result.ok
+            ? formatSuccessSummary(tool, result.data)
+            : i18n.t("errors.failed", { error: result.error }),
+          secrets,
+        ),
+        args: maskArgs(args, secrets),
         ok: result.ok,
         timestamp: Date.now(),
-        ...(detail ? { detail } : {}),
+        ...(detail ? { detail: maskSecrets(detail, secrets) } : {}),
       });
     }
     return result;
