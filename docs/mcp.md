@@ -113,8 +113,38 @@ watch its log, use `bun run bridge` from the repository root.
 | `TABRUNNER_BRIDGE_PORT`                  | `17836`                            | The first of up to four local WebSocket ports. Settings → MCP in the extension must match if you change this. Leave it alone for normal use.              |
 | `TABRUNNER_BRIDGE_EXPECTED_EXTENSION_ID` | `ilnohobdcigbmlikjbkdpbkhciephdle` | The extension id accepted by the WebSocket handshake. Store, website zip and normal dev builds share this id. Set your custom build's id when it differs. |
 | `TABRUNNER_BRIDGE_RUNTIME_DIR`           | `~/.tabrunner/mcp`                 | The private folder for local broker discovery and its access token. Keep it owned by your user and unreadable by other users.                             |
+| `TABRUNNER_SECRETS_FILE`                 | none                               | The full path to a `.env` file of passwords and keys the client can type by name. See [Passwords and keys](#passwords-and-keys).                          |
 
 Clients share a broker when their bridge protocol matches. Their package versions can differ. If all four ports are blocked, the MCP server still starts and `health` explains what to do. TabRunner does not stop another broker or program to free a port.
+
+### Passwords and keys
+
+Your client can sign in without the password showing up in its chat or in TabRunner's. Put the
+password in a `.env` file:
+
+```bash
+STAGING_PASSWORD=change-me
+```
+
+Add the file's full path to the server's env, then restart the client:
+
+```bash
+claude mcp add --scope user --env TABRUNNER_SECRETS_FILE=$HOME/.tabrunner.env tabrunner -- bunx tabrunner-mcp@latest
+```
+
+The client then types it by name with `browser_fill(ref, secret: "STAGING_PASSWORD")`. TabRunner
+puts the value in the field. Every answer, and TabRunner's own history, shows
+`<secret>STAGING_PASSWORD</secret>` where the value would be. `health` lists the names. This is the
+same idea as Playwright MCP's `--secrets` file, so one file works for both.
+
+- Only `browser_type` and `browser_fill` take a secret. Never put a password in a `run` task. Sign
+  in with `browser_start` and `browser_fill`, call `browser_end`, then `run` continues in the same
+  signed-in tab.
+- A screenshot is a picture, so it shows whatever is on screen. Password fields show dots, but a key
+  the page prints as plain text shows up as is.
+- The server reads the file once, when the client starts it. Restart the client after you edit it.
+- Your client can still open the file with its own tools. Block that path in its permissions if you
+  want the value kept away from its model entirely.
 
 ## The tools
 
@@ -144,8 +174,8 @@ opens a direct-control session, and every `browser_*` tool drives the real tab:
 | `browser_console_messages(only_errors?, limit?)`      | The tab's console output and uncaught exceptions.                                                                                                                             |
 | `browser_navigate(url)`                               | Go somewhere.                                                                                                                                                                 |
 | `browser_click(ref)`                                  | Click by ref with a real trusted event, not a synthetic dispatch.                                                                                                             |
-| `browser_type(text)`                                  | Type into whatever is focused (click the field first).                                                                                                                        |
-| `browser_fill(ref, text)`                             | Set a field's value by ref. Works where typed keystrokes don't; `""` clears.                                                                                                  |
+| `browser_type(text or secret)`                        | Type into whatever is focused (click the field first). `secret` types a [password by name](#passwords-and-keys).                                                              |
+| `browser_fill(ref, text or secret)`                   | Set a field's value by ref. Works where typed keystrokes don't; `""` clears. `secret` fills a [password by name](#passwords-and-keys).                                        |
 | `browser_evaluate(expression)`                        | Run JS in the page for attributes, shadow DOM and the page's own fetch. Bounded, credential-stripped.                                                                         |
 | `browser_press_key(key)`                              | `Enter`, `Escape`, `Tab`, an arrow.                                                                                                                                           |
 | `browser_scroll(direction, amount?)`                  | Content below the fold isn't in a snapshot until you scroll to it.                                                                                                            |

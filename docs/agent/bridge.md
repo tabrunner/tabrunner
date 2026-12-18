@@ -146,6 +146,16 @@ the agent loop uses. Direct actions, start and end are ordered within their clie
   releases only this session's browser resources. The same MCP client can then start another
   task without reconnecting.
 
+## Secrets
+
+Each stdio proxy reads its own `TABRUNNER_SECRETS_FILE` (dotenv) once at start. The shared broker
+cannot: it inherits only the env of whichever client started it. The proxy attaches the map to
+every tool call under `_meta["app.tabrunner/secrets"]`, which no model sees, and masks every text
+block it returns as `<secret>NAME</secret>`. The broker swaps a `secret` name for its value only in
+`browser_type` and `browser_fill`, and sends the map with each direct request. The extension masks
+the same values in the step rows it stores, so the panel and later replays keep names only.
+Screenshots are not masked. Delegated `run` takes no secrets.
+
 ## Readiness and MV3 timing
 
 `health` reads the active provider's name and saved credential state through `providerInfo`.

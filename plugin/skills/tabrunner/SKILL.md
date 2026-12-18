@@ -57,13 +57,17 @@ Driving yourself:
 | `browser_console_messages(errors?, limit?)`       | The tab's console output and uncaught exceptions.                                               |
 | `browser_navigate(url)`                           | Go somewhere.                                                                                   |
 | `browser_click(ref)`                              | Click by ref, as a real trusted event.                                                          |
-| `browser_type(text)`                              | Type into whatever is focused. Click the field first.                                           |
-| `browser_fill(ref, text)`                         | Set a field's value by ref. Lands where typed keystrokes don't; `""` clears.                    |
+| `browser_type(text or secret)`                    | Type into whatever is focused. Click the field first.                                           |
+| `browser_fill(ref, text or secret)`               | Set a field's value by ref. Lands where typed keystrokes don't; `""` clears.                    |
 | `browser_evaluate(js)`                            | Run JS in the page: attributes, shadow DOM, the page's own fetch. Bounded, credential-stripped. |
 | `browser_press_key(key)`                          | `Enter`, `Escape`, `Tab`, an arrow.                                                             |
 | `browser_scroll(direction, amount?)`              | Below the fold isn't in a snapshot until you scroll to it.                                      |
 | `browser_tabs(query?)` / `browser_switch_tab(id)` | Find another tab (filter it with `query`) and re-target every later action at it.               |
 | `browser_end()`                                   | Hand the browser back. Always call it when you're done.                                         |
+
+**Passwords go by name.** Never write a password or key into `run`, `text` or your reply. Pass its
+name as `secret` to `browser_fill` or `browser_type`, and TabRunner types the value. `health` lists
+the names. With none set up, ask the user to add `TABRUNNER_SECRETS_FILE` to the server's env.
 
 **Refs belong to the snapshot that made them.** Every action returns the page it produced. Act on
 that, never on a ref you read two actions ago. Pass `snapshot: false` to get only the action's
