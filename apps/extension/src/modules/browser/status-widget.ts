@@ -417,8 +417,25 @@ async function inject<A extends unknown[]>(
   }
 }
 
-/** Each window's active tab, minus restricted pages, the driven tab, and any
- *  tab the driven lifecycle currently marks (one host — never paint over it). */
+/** Tabs currently attached by any debugger (another extension, an automation tool, or DevTools). */
+async function debuggedTabs(): Promise<Set<number>> {
+  const attached = new Set<number>();
+  if (typeof chrome.debugger?.getTargets !== "function") return attached;
+  let targets: chrome.debugger.TargetInfo[];
+  try {
+    targets = await chrome.debugger.getTargets();
+  } catch {
+    return attached;
+  }
+  for (const target of targets) {
+    if (target.attached && target.tabId !== undefined) attached.add(target.tabId);
+  }
+  return attached;
+}
+
+/** Each window's active tab, minus restricted pages, the driven tab, any tab
+ *  the driven lifecycle marks, and tabs attached by a debugger (never paint
+ *  the ambient pill into another tool's session or video). */
 async function eligibleTabs(excludeTabId?: number): Promise<Set<number>> {
   const eligible = new Set<number>();
   let tabs: chrome.tabs.Tab[];
@@ -427,11 +444,13 @@ async function eligibleTabs(excludeTabId?: number): Promise<Set<number>> {
   } catch {
     return eligible;
   }
+  const debugged = await debuggedTabs();
   for (const tab of tabs) {
     if (
       tab.id === undefined ||
       tab.id === excludeTabId ||
       drivenTabs.has(tab.id) ||
+      debugged.has(tab.id) ||
       isRestrictedUrl(tab.url)
     )
       continue;
@@ -508,9 +527,14 @@ export async function reconcileStatusWidgets(): Promise<void> {
   );
 }
 
-/** Repaint after a load wiped the document. No-op unless this tab has the pill. */
+/** Repaint after a load wiped the document. No-op unless this tab has the pill
+ *  and is not attached by a debugger. */
 export async function refreshStatusWidget(tabId: number, state: WidgetState): Promise<void> {
   if (!widgetTabs.has(tabId) || drivenTabs.has(tabId)) return;
+  if ((await debuggedTabs()).has(tabId)) {
+    widgetTabs.delete(tabId);
+    return;
+  }
   await inject(tabId, paintWidget, argsOf(state));
 }
 

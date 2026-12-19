@@ -16,8 +16,11 @@ import {
   drivenTabs,
   paintWidget,
   reconcileStatusWidgets,
+  refreshStatusWidget,
   removeWidget,
   settleStatusWidgets,
+  syncStatusWidget,
+  type WidgetState,
 } from "../status-widget";
 
 /**
@@ -83,5 +86,71 @@ describe("stale receipts", () => {
     await reconcileStatusWidgets();
 
     expect(removals()).toEqual([2]);
+  });
+});
+
+const AMBIENT: WidgetState = {
+  mode: "ambient",
+  task: "Check billing",
+  awaiting: false,
+  awaitingText: "",
+  hideLabel: "Hide",
+  openHint: "Open",
+  hideHint: "Hide",
+  expandHint: "Expand",
+};
+
+describe("debugged tabs", () => {
+  afterEach(async () => {
+    await syncStatusWidget(null);
+  });
+
+  it("skips tabs attached by another debugger, and removes the pill if one attaches later", async () => {
+    let attachedTargets: { attached: boolean; tabId?: number }[] = [
+      { attached: true, tabId: 2 },
+      { attached: false, tabId: 1 },
+    ];
+    (globalThis as Record<string, unknown>).chrome = {
+      ...((globalThis as Record<string, unknown>).chrome as object),
+      debugger: {
+        getTargets: async () => attachedTargets,
+      },
+    };
+
+    await syncStatusWidget(AMBIENT);
+    expect(paints()).toEqual([1]);
+
+    // Another extension starts debugging tab 1: reconcile removes the pill from tab 1.
+    injected.length = 0;
+    attachedTargets = [
+      { attached: true, tabId: 1 },
+      { attached: true, tabId: 2 },
+    ];
+    await reconcileStatusWidgets();
+    expect(removals()).toEqual([1]);
+    expect(paints()).toEqual([]);
+
+    // Settling receipts also skips debugged tabs.
+    injected.length = 0;
+    await settleStatusWidgets("done");
+    expect(paints()).toEqual([]);
+  });
+
+  it("does not repaint on navigation if a debugger attached to the tab", async () => {
+    let attachedTargets: { attached: boolean; tabId?: number }[] = [];
+    (globalThis as Record<string, unknown>).chrome = {
+      ...((globalThis as Record<string, unknown>).chrome as object),
+      debugger: {
+        getTargets: async () => attachedTargets,
+      },
+    };
+
+    await syncStatusWidget(AMBIENT);
+    expect(paints()).toEqual([1, 2]);
+
+    injected.length = 0;
+    attachedTargets = [{ attached: true, tabId: 1 }];
+    await refreshStatusWidget(1, AMBIENT);
+    expect(paints()).toEqual([]);
   });
 });
