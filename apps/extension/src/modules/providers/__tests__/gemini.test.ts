@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_USER_AGENT } from "@providerkit/core";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import type { AuthFlow, Credential } from "@providerkit/core/auth";
 import { createProvider, toCoreMessages } from "../factory";
@@ -416,7 +417,7 @@ describe("gemini bridge on Antigravity", () => {
     expect(deltas).toContainEqual({ type: "text", text: "hi" });
   });
 
-  it("puts the IDE user agent on the call through a rule, since fetch cannot", async () => {
+  it("puts the Antigravity Hub user agent on the call through a rule, since fetch cannot", async () => {
     await saveProvider(antigravity(fresh));
     stubStream(200, answer());
 
@@ -425,7 +426,7 @@ describe("gemini bridge on Antigravity", () => {
     const options = updateSessionRules.mock.calls[0]?.[0] as {
       addRules: chrome.declarativeNetRequest.Rule[];
     };
-    expect(options.addRules[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/ide/");
+    expect(options.addRules[0]?.action.requestHeaders?.[0]?.value).toBe(ANTIGRAVITY_USER_AGENT);
   });
 
   it("renews an expired token before the call, because a run outlives one", async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { OPENCODE_CLI_USER_AGENT } from "@providerkit/core";
+import { ANTIGRAVITY_USER_AGENT, OPENCODE_CLI_USER_AGENT } from "@providerkit/core";
 import {
   initProviderOriginStrip,
   providerHosts,
@@ -99,31 +99,31 @@ describe("user agent stamping", () => {
     expect("opencode.ai/zen/go/v1/chat/completions".startsWith("opencode.ai/zen/v1/")).toBe(false);
   });
 
-  it("starts Antigravity on its IDE UA, which is what sign-in sends", async () => {
+  it("starts Antigravity on its Hub UA, which is what sign-in sends", async () => {
     initProviderOriginStrip();
     await vi.waitFor(() => expect(updateSessionRules).toHaveBeenCalledOnce());
 
     const rule = userAgentRules(addedRules()).find((r) => r.condition.requestDomains);
-    expect(rule?.action.requestHeaders?.[0]?.value).toContain("antigravity/ide/");
+    expect(rule?.action.requestHeaders?.[0]?.value).toBe(ANTIGRAVITY_USER_AGENT);
     expect(rule?.condition.requestDomains).toEqual([
       "cloudcode-pa.googleapis.com",
       "daily-cloudcode-pa.googleapis.com",
     ]);
   });
 
-  it("restamps Antigravity per model: gemini-4-argon is the CLI's, the rest the IDE's", async () => {
+  it("stamps the Antigravity Hub UA for every model and models listing", async () => {
     await stampAntigravityUserAgent("gemini-4-argon");
     await stampAntigravityUserAgent("gemini-3.8-flash");
 
-    expect(addedRules(0)[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/cli/");
-    expect(addedRules(1)[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/ide/");
+    expect(addedRules(0)[0]?.action.requestHeaders?.[0]?.value).toBe(ANTIGRAVITY_USER_AGENT);
+    expect(addedRules(1)[0]?.action.requestHeaders?.[0]?.value).toBe(ANTIGRAVITY_USER_AGENT);
     // It replaces its own rule rather than piling up a second one.
     expect(updateSessionRules.mock.calls[1]?.[0]).toMatchObject({ removeRuleIds: [3] });
   });
 
-  it("stamps the CLI user agent before listing Antigravity models", async () => {
+  it("stamps the Hub user agent before listing Antigravity models", async () => {
     await stampAntigravityModelsUserAgent();
-    expect(addedRules(0)[0]?.action.requestHeaders?.[0]?.value).toContain("antigravity/cli/");
+    expect(addedRules(0)[0]?.action.requestHeaders?.[0]?.value).toBe(ANTIGRAVITY_USER_AGENT);
     expect(updateSessionRules.mock.calls[0]?.[0]).toMatchObject({ removeRuleIds: [3] });
   });
 
