@@ -1,5 +1,5 @@
 import {
-  ANTIGRAVITY_CLI_USER_AGENT,
+  ANTIGRAVITY_USER_AGENT,
   antigravityUserAgent,
   OPENCODE_CLI_USER_AGENT,
 } from "@providerkit/core";
@@ -166,7 +166,7 @@ export async function stampAntigravityModelsUserAgent(): Promise<void> {
   try {
     await chrome.declarativeNetRequest.updateSessionRules({
       removeRuleIds: [ANTIGRAVITY_UA_RULE_ID],
-      addRules: [antigravityUserAgentRuleFor(ANTIGRAVITY_CLI_USER_AGENT)],
+      addRules: [antigravityUserAgentRuleFor(ANTIGRAVITY_USER_AGENT)],
     });
   } catch (e) {
     log.warn("could not stamp the Antigravity models user agent:", e);
