@@ -125,11 +125,8 @@ function zenUserAgentRule(): chrome.declarativeNetRequest.Rule {
 }
 
 /**
- * Cloud Code Assist serves Argon models to the Antigravity CLI and the rest to
- * its IDE, and tells them apart by User-Agent. A model is known per run, so a
- * run restamps this before it streams; model discovery uses the CLI User-Agent
- * so the full catalog is returned; until then it holds the IDE one, which is
- * what sign-in sends.
+ * Cloud Code Assist returns the full agent catalog when the Antigravity Hub
+ * User-Agent is sent. Sign-in, model discovery and runs all stamp that value.
  */
 function antigravityUserAgentRuleFor(userAgent: string): chrome.declarativeNetRequest.Rule {
   return userAgentRule(ANTIGRAVITY_UA_RULE_ID, userAgent, {
@@ -161,7 +158,7 @@ export async function stampAntigravityUserAgent(model: string): Promise<void> {
   }
 }
 
-/** Stamp the Antigravity CLI User-Agent before fetching the live model catalog. */
+/** Stamp the Antigravity Hub User-Agent before fetching the live model catalog. */
 export async function stampAntigravityModelsUserAgent(): Promise<void> {
   try {
     await chrome.declarativeNetRequest.updateSessionRules({

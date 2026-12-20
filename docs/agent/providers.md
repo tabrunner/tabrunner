@@ -168,7 +168,7 @@ The load-bearing details of talking to each provider shape. Read this when a tas
   `listModels` (`models.ts`) queries the provider's own catalog: `GET {base}/v1/models`
   (Anthropic), `GET {base}/models` (OpenAI, Gemini and non-ChatGPT Responses),
   `listChatGPTModels` from `@providerkit/core/auth` for ChatGPT, and
-  `listAntigravityModels` from `@providerkit/core/auth` (after stamping the Antigravity CLI
+  `listAntigravityModels` from `@providerkit/core/auth` (after stamping the Antigravity Hub
   `User-Agent`) for Google Antigravity. Auto resolves to the newest listed model (or catalog
   priority on ChatGPT/Antigravity). Endpoints without a list route require entering a model id
   manually in the picker.
