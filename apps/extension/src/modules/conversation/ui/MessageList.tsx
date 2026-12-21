@@ -3,12 +3,13 @@ import { useTranslation } from "react-i18next";
 import {
   boardQuestionHere,
   boardRunHere,
+  livePlan,
   runsHere,
   useConversationStore,
   retryTargetFrom,
 } from "./store";
 import { Markdown } from "./Markdown";
-import { livePlan, PlanProgress } from "./PlanSteps";
+import { PlanProgress } from "./PlanSteps";
 import { PlanApprovalCard } from "./PlanApprovalCard";
 import { ElicitationCard } from "./ElicitationCard";
 import { groupBursts, type Burst } from "./bursts";
@@ -1148,7 +1149,7 @@ function Transcript() {
           <CompactingRow />
           {showReasoningOn && <LiveReasoning onToggle={toggleReasoning} />}
           <LiveText running={live} />
-          {planApproval && (
+          {planApproval && planApproval.action === undefined && (
             <MessageScrollerItem className="settle mt-auto">
               <PlanApprovalCard key={planApproval.requestId} plan={planApproval} />
             </MessageScrollerItem>

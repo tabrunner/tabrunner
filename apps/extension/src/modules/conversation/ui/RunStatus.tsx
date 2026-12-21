@@ -1,8 +1,14 @@
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { boardQuestionHere, boardRunHere, bridgeRunHere, useConversationStore } from "./store";
+import {
+  boardQuestionHere,
+  boardRunHere,
+  bridgeRunHere,
+  livePlan,
+  useConversationStore,
+} from "./store";
 import { DrivenTabChip } from "./DrivenTabChip";
-import { livePlan, PlanProgress } from "./PlanSteps";
+import { PlanProgress } from "./PlanSteps";
 import { ContextGauge } from "./ContextGauge";
 import { usageParts } from "../usage-parts";
 import { useNow, useQueueBusy } from "./hooks";
@@ -29,10 +35,16 @@ export function RunStatus() {
   // the user; an ask_user ends it with the question still open. Both speak
   // "waiting", never the working shimmer/pulse.
   const awaitingApproval = useConversationStore((s) => s.planApproval !== null);
-  // Only a plan card carries the list. A confirm card names one action, so the
-  // footer keeps the checklist the user needs to see where that action sits.
+  // Only a plan review carries its own full card in the transcript. An action
+  // ask expands the current step inside the footer's plan card.
   const planInCard = useConversationStore(
     (s) => s.planApproval !== null && s.planApproval.action === undefined,
+  );
+  const actionAsk = useConversationStore((s) =>
+    s.planApproval?.action !== undefined ? s.planApproval : null,
+  );
+  const canAllowSteps = useConversationStore(
+    (s) => s.status === "running" || boardRunHere(s)?.owner === "panel",
   );
   const elicitation = useConversationStore((s) => s.elicitation);
   const awaitingAnswer = useConversationStore(boardQuestionHere) !== undefined;
@@ -242,7 +254,14 @@ export function RunStatus() {
           copy of them 40px below is the clutter that made the ask hard to read.
           The band keeps what only it has — the amber status, the clock, Stop. */}
       {plan?.steps && !planInCard && !replanning && (
-        <PlanProgress key={`${plan.id}:${parked}`} plan={plan} live parked={parked} />
+        <PlanProgress
+          key={`${plan.id}:${parked}`}
+          plan={plan}
+          live
+          parked={parked}
+          ask={actionAsk}
+          interactive={canAllowSteps}
+        />
       )}
       {/* What the run has spent (left) beside how full the chat is (right), one
           row, so the two numbers that look alike are read together: the spend
