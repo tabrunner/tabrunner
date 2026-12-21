@@ -52,6 +52,7 @@ import {
 import type { Message } from "@/modules/conversation/types";
 import { hostnameOf } from "@/lib/format";
 import { autoApprovePlan, defaultStartUrl, walkthroughsEnabled } from "@/lib/prefs";
+import { abortable, bounded } from "@/lib/race";
 import { createLogger, truncate } from "@/lib/logger";
 import type {
   ElicitationAsk,
@@ -90,21 +91,8 @@ function keepBackgroundWorkAlive(work: Promise<unknown>): void {
 
 const RUN_IDLE_MINUTES = 8;
 const RUN_STALLED = "run-stalled";
-
-/** These lookups do not touch the browser. Stop waiting if their API ignores AbortSignal. */
-async function awaitSetup<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  let abort: (() => void) | undefined;
-  const stopped = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    return await Promise.race([work, stopped]);
-  } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-  }
-}
+/** How long closing remote MCP sessions may hold the run slot after Stop. */
+const MCP_CLOSE_WAIT_MS = 5_000;
 
 export interface StartRunOptions {
   runId: string;
@@ -286,11 +274,11 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     // What this conversation runs on: its own pin, else the stored pick. The
     // thread owns the engine so a picker change mid-afternoon can't re-point
     // the 9am schedule, and a reopened chat still runs what it always ran.
-    const [meta, transcript] = await awaitSetup(
+    const [meta, transcript] = await abortable(
       Promise.all([getConversationMeta(conversationId), getRunMessages(conversationId)]),
       signal,
     );
-    const providerConfig = await awaitSetup(getProviderFor(meta?.engine), signal);
+    const providerConfig = await abortable(getProviderFor(meta?.engine), signal);
     run.controller.signal.throwIfAborted();
     if (!providerConfig) {
       emit({ type: "error", message: i18n.t("errors.noActiveProvider") });
@@ -309,7 +297,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     let provider;
     let resolvedProvider: ResolvedProviderConfig | undefined;
     try {
-      resolvedProvider = await awaitSetup(resolveProviderModel(providerConfig), signal);
+      resolvedProvider = await abortable(resolveProviderModel(providerConfig), signal);
       // Names the conversation for gateways that route (or gate) per session —
       // OpenCode's Zen rows send it as `x-opencode-session`. Set here, at the
       // one place that knows which conversation the run answers in.
@@ -560,7 +548,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     removeListeners.push(() => chrome.tabs.onUpdated.removeListener(onDrivenTabChanged));
     // Tell the page itself it is being driven — the side panel may be scrolled
     // away or on another window.
-    await clearAgentWait(drivenTabId);
+    await abortable(clearAgentWait(drivenTabId), signal);
     chrome.notifications.clear(`tabrunner-question:${conversationId}`);
     chrome.notifications.clear(`tabrunner-plan:${conversationId}`);
     // A fresh run is itself the answer to whatever question was parked — or the
@@ -597,7 +585,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
 
     try {
       unstartedTabId = undefined;
-      const mcp = await mcpPromise;
+      const mcp = await abortable(mcpPromise, signal);
       // One neutral row per server that failed to open — never a red ✗ (a dead
       // remote is not a failed action) and silent on success: availability is
       // legible from the tools simply appearing in the model's set.
@@ -822,6 +810,11 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         keepBackgroundWorkAlive(Promise.allSettled([extraction, titling, hooksPending()]));
       }
     } catch (e) {
+      // An abort landing in an awaited setup step is the run ending, not a crash.
+      if (run.controller.signal.aborted) {
+        emit({ type: "done", stopped: true });
+        return { ok: true };
+      }
       const message = e instanceof Error ? e.message : String(e);
       log.error("run crashed:", message);
       runFailed = true;
@@ -926,11 +919,18 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     run.readsClosed = true;
     await Promise.allSettled(run.pendingReads);
     await releaseBrowserOwner(run.id);
-    // Remote sessions die with the run, including early setup returns.
-    try {
-      await mcpPromise?.then((m) => m.handle.close());
-    } catch {
-      // The snapshot itself failed — nothing to close.
+    // Remote sessions die with the run, including early setup returns. A
+    // server that never finishes opening must not hold the slot past Stop —
+    // its sessions still close when the snapshot finally lands.
+    if (mcpPromise) {
+      try {
+        await bounded(
+          mcpPromise.then((m) => m.handle.close()),
+          MCP_CLOSE_WAIT_MS,
+        );
+      } catch {
+        // The snapshot itself failed — nothing to close.
+      }
     }
     // The transcript must be durable before the board moves: the panel reloads
     // it the moment the slot clears, and a read that beats a pending append
@@ -1115,14 +1115,14 @@ export async function resolveRunTab(
   signal.throwIfAborted();
   if (opts.tabId !== undefined) {
     const tab = await chrome.tabs.get(opts.tabId).catch(() => undefined);
-    if (!tab || !(await canUseRunTab(opts.runId, tab))) {
+    if (!tab || !(await canUseRunTab(opts.runId, tab, signal))) {
       return { error: i18n.t("errors.bridgeTabUnavailable") };
     }
     signal.throwIfAborted();
     return { tab, adopted: true, resumed: opts.answerQuestion };
   }
   const reused = await reuseContinuationTab(continuation);
-  if (reused && (await canUseRunTab(opts.runId, reused.tab))) {
+  if (reused && (await canUseRunTab(opts.runId, reused.tab, signal))) {
     signal.throwIfAborted();
     // Context, not a target: where the user sat when they sent this. The run
     // starts on the thread's tab; the model hears about theirs.
@@ -1140,7 +1140,7 @@ export async function resolveRunTab(
   const adopt = !opts.url && !opts.newTab && opts.owner === "panel";
   if (adopt) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.id !== reused?.tab.id && (await canUseRunTab(opts.runId, tab))) {
+    if (tab && tab.id !== reused?.tab.id && (await canUseRunTab(opts.runId, tab, signal))) {
       signal.throwIfAborted();
       return { tab, adopted: true };
     }
@@ -1164,7 +1164,7 @@ export async function resolveRunTab(
   if (!tab.id) return { error: i18n.t("errors.noActiveTab") };
   claimTab(opts.runId, tab.id);
   try {
-    await waitForLoad(tab.id);
+    await abortable(waitForLoad(tab.id), signal);
     signal.throwIfAborted();
     const loaded = await chrome.tabs.get(tab.id);
     signal.throwIfAborted();
@@ -1180,15 +1180,30 @@ export async function resolveRunTab(
   }
 }
 
-/** Browser error pages retain their HTTPS URL, but Chrome refuses page scripts. */
-async function canUseRunTab(runId: string, tab: chrome.tabs.Tab): Promise<boolean> {
+/**
+ * Whether a page script runs here — the check `resolveRunTab` uses before
+ * reusing or adopting a tab. A renderer that never answers (a frozen page, an
+ * open JS dialog) would otherwise hang a run's first touch of the tab forever;
+ * racing Stop lets the run unwind as stopped instead.
+ */
+async function canUseRunTab(
+  runId: string,
+  tab: chrome.tabs.Tab,
+  signal: AbortSignal,
+): Promise<boolean> {
   if (!tab.id || isBlankPage(tab.url) || isRestrictedUrl(tab.url)) return false;
   // Ownership conflicts are not page failures and must not silently pick another tab.
   claimTab(runId, tab.id);
   try {
-    if (tab.status === "loading") await waitForLoad(tab.id, 10_000);
-    return (await runInPage(tab.id, () => true, [])) === true;
-  } catch {
+    if (tab.status === "loading") await abortable(waitForLoad(tab.id, 10_000), signal);
+    return (
+      (await abortable(
+        runInPage(tab.id, () => true, []),
+        signal,
+      )) === true
+    );
+  } catch (e) {
+    if (signal.aborted) throw e;
     return false;
   }
 }

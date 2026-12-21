@@ -278,6 +278,23 @@ describe("worker-driven favicon heartbeat", () => {
     expect(removeCalls()).toHaveLength(1);
   });
 
+  it("gives up on a page that never answers an injection instead of holding the run", async () => {
+    // A frozen renderer never answers executeScript. Setup and teardown await
+    // these marks, so an unbounded wait would pin the run (and its Stop button)
+    // forever. A failed or timed-out inject also skips its sibling, so each
+    // show/hide gives up after one 2s deadline instead of waiting on every call.
+    executeScript.mockImplementation(() => new Promise(() => {}));
+    const shown = showAgentIndicator(15);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await shown;
+    await vi.advanceTimersByTimeAsync(2800);
+    expect(frameBeats()).toHaveLength(0);
+
+    const hidden = hideAgentIndicator(15);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await hidden;
+  });
+
   it("goes click-through while the agent clicks, so it can't eat its own click", async () => {
     const clicked = await withMarksClickThrough(6, () => Promise.resolve("done"));
     expect(clicked).toBe("done");
