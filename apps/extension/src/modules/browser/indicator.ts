@@ -1,5 +1,6 @@
 import type { TabId } from "@/shared/types";
 import { createLogger } from "@/lib/logger";
+import { bounded } from "@/lib/race";
 import { i18n } from "@/i18n";
 import {
   WIDGET_HOST_ID,
@@ -229,14 +230,31 @@ function stopPulse(tabId: TabId): void {
   pulseTimers.delete(tabId);
 }
 
-/** False when the page refused the script — the caller decides what that costs. */
+/**
+ * `executeScript` never answers when the tab's renderer is frozen (an open JS
+ * dialog, a stuck main thread), and marks are best-effort: waiting forever on
+ * one would pin a run's setup or teardown, so give up after this long.
+ */
+const INJECT_TIMEOUT_MS = 2_000;
+
+/**
+ * False when the page refused the script or did not answer in time — the
+ * caller decides what that costs.
+ */
 async function inject<A extends unknown[]>(
   tabId: TabId,
   func: (...args: A) => void,
   args: A,
 ): Promise<boolean> {
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, func, args });
+    const result = await bounded(
+      chrome.scripting.executeScript({ target: { tabId }, func, args }),
+      INJECT_TIMEOUT_MS,
+    );
+    if (result === undefined) {
+      log.debug("indicator injection timed out: the page did not answer");
+      return false;
+    }
     return true;
   } catch (e) {
     log.debug("indicator injection skipped:", e instanceof Error ? e.message : String(e));
@@ -284,11 +302,16 @@ async function paintMarks(tabId: TabId, isCurrent: () => boolean): Promise<void>
     RESTORE_LINK_ID,
   ]);
   if (!isCurrent()) return;
+  // A tab that refused or never answered one injection will not take the next:
+  // skip it instead of spending another deadline on the same frozen page.
+  if (!painted) {
+    stopPulse(tabId);
+    return;
+  }
   await inject(tabId, paintWidget, [WIDGET_HOST_ID, drivenState(tabId, waiting)]);
   if (!isCurrent()) return;
-  // A still state has nothing to beat; a refused paint would beat at nothing.
-  if (painted && !waiting) startPulse(tabId);
-  else stopPulse(tabId);
+  // A still state has nothing to beat.
+  if (!waiting) startPulse(tabId);
 }
 
 /** Arming mid-run changes only this tab's label. */
@@ -311,9 +334,11 @@ export async function refreshAgentIndicator(tabId: TabId): Promise<void> {
 }
 
 /** Take the driven marks off a tab — favicon back to the page, pill removed. */
-async function clearMarks(tabId: TabId): Promise<void> {
-  await inject(tabId, restoreFavicon, [FAVICON_LINK_ID, RESTORE_LINK_ID]);
+async function clearMarks(tabId: TabId): Promise<boolean> {
+  const restored = await inject(tabId, restoreFavicon, [FAVICON_LINK_ID, RESTORE_LINK_ID]);
+  if (!restored) return false;
   await inject(tabId, removeWidget, [WIDGET_HOST_ID]);
+  return true;
 }
 
 export async function hideAgentIndicator(tabId: TabId): Promise<void> {
@@ -321,7 +346,9 @@ export async function hideAgentIndicator(tabId: TabId): Promise<void> {
   documentingTabs.delete(tabId);
   drivenTabs.delete(tabId);
   stopPulse(tabId);
-  await updateMarks(tabId, () => clearMarks(tabId));
+  await updateMarks(tabId, async () => {
+    await clearMarks(tabId);
+  });
 }
 
 /**
@@ -341,7 +368,7 @@ export async function settleAgentIndicator(
   drivenTabs.delete(tabId);
   stopPulse(tabId);
   await updateMarks(tabId, async (isCurrent) => {
-    await clearMarks(tabId);
+    if (!(await clearMarks(tabId))) return;
     if (!isCurrent()) return;
     await inject(tabId, paintWidget, [WIDGET_HOST_ID, settleState(outcome, "driven")]);
     // The worker clears a receipt if Chrome froze its page-side timer.

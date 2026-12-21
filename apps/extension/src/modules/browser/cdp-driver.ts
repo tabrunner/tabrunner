@@ -1,5 +1,6 @@
 import type { TabId } from "@/shared/types";
 import { i18n } from "@/i18n";
+import { bounded } from "@/lib/race";
 import { refreshAgentIndicator } from "./indicator";
 import { runInPage } from "./inject";
 import { startInspecting } from "./inspect";
@@ -16,6 +17,11 @@ const tabOwners = new Map<TabId, string>();
 const attachedTabs = new Map<TabId, string>();
 const pendingAttaches = new Map<TabId, { ownerId: string; promise: Promise<void> }>();
 const releasingOwners = new Map<string, Promise<void>>();
+/**
+ * A frozen renderer can leave `chrome.debugger` attach/detach unanswered
+ * forever. Cleanup gives it this long, then lets the owner go anyway.
+ */
+const RELEASE_WAIT_MS = 3_000;
 
 /** Runs and direct sessions share one exclusive claim, including before attach. */
 export function claimTab(ownerId: string, tabId: TabId): void {
@@ -79,6 +85,12 @@ async function attach(ownerId: string, tabId: TabId): Promise<void> {
   wireSession();
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
+    // The owner released while the attach was in flight: give the session back
+    // instead of leaving a debugger banner attached with nobody to detach it.
+    if (tabOwners.get(tabId) !== ownerId) {
+      await bounded(chrome.debugger.detach({ tabId }), RELEASE_WAIT_MS).catch(() => {});
+      throw new Error(i18n.t("errors.noTabAttached"));
+    }
     attachedTabs.set(tabId, ownerId);
     // Feed the run's network/console capture (inspect.ts) from the attach on —
     // by the time the model looks, the failing request is already in the log.
@@ -126,28 +138,38 @@ export async function ensureAttached(ownerId: string, tabId: TabId): Promise<voi
 export function releaseBrowserOwner(ownerId: string): Promise<void> {
   const releasing = releasingOwners.get(ownerId);
   if (releasing) return releasing;
-  const release = (async () => {
-    await Promise.allSettled(
-      [...pendingAttaches.values()]
-        .filter((pending) => pending.ownerId === ownerId)
-        .map((pending) => pending.promise),
-    );
-    await Promise.all(
+  const detachOwned = () =>
+    Promise.all(
       [...attachedTabs]
         .filter(([, owner]) => owner === ownerId)
         .map(async ([tabId]) => {
           try {
-            await chrome.debugger.detach({ tabId });
+            await bounded(chrome.debugger.detach({ tabId }), RELEASE_WAIT_MS);
           } catch {
             // Already closed or cancelled. Continue releasing this owner's tabs.
           }
           attachedTabs.delete(tabId);
         }),
     );
-  })().finally(() => {
+  const release = (async () => {
+    await Promise.allSettled(
+      [...pendingAttaches.values()]
+        .filter((pending) => pending.ownerId === ownerId)
+        .map((pending) =>
+          bounded(pending.promise, RELEASE_WAIT_MS).catch(() => {
+            // Failed, or still not answered — see the attach's own release check.
+          }),
+        ),
+    );
+    await detachOwned();
+    // Clear the claim before the last sweep so an attach that lands after its
+    // wait timed out sees it is no longer owned and hands its session back; a
+    // session it already registered is caught by the sweep.
     for (const [tabId, owner] of tabOwners) {
       if (owner === ownerId) tabOwners.delete(tabId);
     }
+    await detachOwned();
+  })().finally(() => {
     releasingOwners.delete(ownerId);
   });
   releasingOwners.set(ownerId, release);

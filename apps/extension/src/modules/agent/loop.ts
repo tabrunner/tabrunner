@@ -41,6 +41,7 @@ import type {
   PlanPayload,
 } from "@/shared/protocol";
 import { createLogger, truncate } from "@/lib/logger";
+import { abortable } from "@/lib/race";
 import { hideResult, hideSecrets, revealSecrets } from "@/lib/secrets";
 import { i18n, currentLanguageName } from "@/i18n";
 import { loadAgentContext } from "@/modules/memory";
@@ -421,12 +422,26 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   const supportsImages = supportsImagesOpt ?? true;
   log.info("run started:", truncate(task, 120));
 
-  const [context, schedules, runSkills, initial] = await Promise.all([
-    loadAgentContext(startUrl),
-    listSchedules(),
-    loadSkillsForRun(startUrl),
-    driver.snapshot(),
-  ]);
+  // The first page read runs a script in the tab: a renderer that stopped
+  // answering it would otherwise hold the run open past Stop and the stall
+  // clock forever, since executeScript takes no abort signal.
+  const loaded = await abortable(
+    Promise.all([
+      loadAgentContext(startUrl),
+      listSchedules(),
+      loadSkillsForRun(startUrl),
+      driver.snapshot(),
+    ]),
+    signal,
+  ).catch((e: unknown) => {
+    if (signal.aborted) return null;
+    throw e;
+  });
+  if (!loaded) {
+    rawCallbacks.onDone?.();
+    return [];
+  }
+  const [context, schedules, runSkills, initial] = loaded;
 
   const delegateOn = opts.jev !== undefined;
   const toolDefs = buildToolDefs(

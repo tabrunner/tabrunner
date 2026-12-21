@@ -32,11 +32,11 @@ vi.mock("@/modules/providers/credential", () => ({
   ensureProviderCredential: (cfg: ResolvedProviderConfig) => credentialWait ?? Promise.resolve(cfg),
 }));
 
-function run(signal: AbortSignal) {
+function run(signal: AbortSignal, activeDriver: BrowserDriver = driver) {
   const events = { done: 0, errors: [] as string[] };
   const finished = runAgentLoop({
     provider: createProvider(config),
-    driver,
+    driver: activeDriver,
     task: "do it",
     signal,
     callbacks: {
@@ -58,6 +58,25 @@ describe("a model turn that never answers", () => {
     credentialWait = new Promise<ResolvedProviderConfig>(() => {});
     const controller = new AbortController();
     const { events, finished } = run(controller.signal);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    controller.abort();
+    await finished;
+
+    expect(events.done).toBe(1);
+    expect(events.errors).toEqual([]);
+  });
+
+  it("unwinds the moment Stop is pressed while the first page snapshot never answers", async () => {
+    // executeScript takes no abort signal: a frozen renderer leaves snapshot()
+    // pending forever, and without racing it against the signal the run stayed
+    // on the board after the stall guard fired and Stop could not end it.
+    const stuck = {
+      snapshot: () => new Promise<SnapshotResult>(() => {}),
+    } as unknown as BrowserDriver;
+    const controller = new AbortController();
+    const { events, finished } = run(controller.signal, stuck);
     await Promise.resolve();
     await Promise.resolve();
 

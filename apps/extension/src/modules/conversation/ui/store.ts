@@ -560,6 +560,12 @@ export const useConversationStore = create<ConversationState>((set, get) => {
   };
 
   let lastAssistantId: string | undefined;
+  /**
+   * The id of the run that already settled as an error in this panel. Its
+   * `done` (a late unwind, or the worker's stop ack) must not flip the failure
+   * back to idle, and a board still listing it must not re-adopt it as live.
+   */
+  let endedInError: string | null = null;
   const showReply = (text?: string) => {
     if (!text) return;
     const messages = get().messages;
@@ -684,6 +690,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     questionRunId?: string,
   ) => {
     lastAssistantId = undefined;
+    endedInError = null;
     set({
       activeRunId: runId,
       status: "running",
@@ -1107,6 +1114,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         break;
 
       case "error": {
+        endedInError = get().activeRunId ?? boardRunHere(get())?.id ?? null;
         // Flush any partial stream first — it must not dangle as a ghost bubble.
         flushReasoning();
         flushStreaming();
@@ -1130,17 +1138,21 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       case "done": {
         flushReasoning();
         flushStreaming();
+        // A failure already settled with its own bubble: a late `done` from
+        // the unwind is its closing handshake, not a reason to call the run a
+        // success or a user stop.
+        const failed = get().status === "error";
         // Same marker the writer persists — the halt is part of the transcript,
         // so it must appear now and still be there on reopen. A failure aborts
         // the controller too, and that one already settled as an error: its
         // bubble is the closing word, not a stop the user never made.
-        if (event.stopped === true && get().status !== "error") {
+        if (event.stopped === true && !failed) {
           pushDisplay(makeMsg("step", i18n.t("chat.runStopped")));
         }
         showReply(event.summary);
         recallQueue();
         set({ runStopped: event.stopped === true });
-        settleRun("idle");
+        settleRun(failed ? "error" : "idle");
         // The stop was a redirect, not just a halt: the queued text runs as the
         // next task now that the old run has fully unwound.
         const pending = get().pendingSend;
@@ -1210,6 +1222,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       conversationId !== undefined &&
       live?.conversationId === conversationId &&
       live.owner === "panel" &&
+      live.id !== endedInError &&
       get().status !== "running"
     ) {
       // The board, not the event type: it is the authoritative "a run is live
@@ -1460,6 +1473,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     const read = ++conversationRead;
     cancelPanelClose();
     lastAssistantId = undefined;
+    endedInError = null;
     resumeAfterCompact = null;
     set({
       ...resetRun(),
@@ -1865,7 +1879,9 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // unwinds and flushes any partial stream into the transcript first.
       set((st) => ({
         messages: settleLive(st.messages),
-        status: "idle",
+        // Stop after a run already settled as an error must not wipe the
+        // failure (a board still listing the run would otherwise read idle).
+        status: st.status === "running" ? "idle" : st.status,
         runEndedAt: Date.now(),
         pendingStepId: null,
         ...noPlanAsk,

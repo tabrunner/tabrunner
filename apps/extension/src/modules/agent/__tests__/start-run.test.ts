@@ -191,6 +191,16 @@ describe("resolveRunTab", () => {
     );
   });
 
+  it("lets Stop unwind while the page-readiness script never answers", async () => {
+    const controller = new AbortController();
+    executeScript.mockImplementation(() => new Promise(() => {}));
+    const pending = resolveRunTab(opts, last, controller.signal);
+    await vi.waitFor(() => expect(executeScript).toHaveBeenCalled());
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("does not hide a primary claimed by another run behind a fallback", async () => {
     browser.claimTab("other-owner", primary.id!);
     try {

@@ -121,6 +121,41 @@ describe("browser ownership", () => {
     expect(tabOwner(1)).toBe("b");
   });
 
+  it("releases an owner whose attach never answers, and detaches it if it lands later", async () => {
+    vi.useFakeTimers();
+    try {
+      const attaching = Promise.withResolvers<void>();
+      attach.mockImplementationOnce(() => attaching.promise);
+      const pending = ensureAttached("a", 1);
+      const release = releaseBrowserOwner("a");
+      await vi.advanceTimersByTimeAsync(3_000);
+      await release;
+      expect(tabOwner(1)).toBeUndefined();
+
+      attaching.resolve();
+      await expect(pending).rejects.toThrow(i18n.t("errors.noTabAttached"));
+      expect(detach).toHaveBeenCalledWith({ tabId: 1 });
+      expect(isAttached(1)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait forever on a detach the page never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      await ensureAttached("a", 1);
+      detach.mockImplementationOnce(() => new Promise(() => {}));
+      const release = releaseBrowserOwner("a");
+      await vi.advanceTimersByTimeAsync(3_000);
+      await release;
+      expect(tabOwner(1)).toBeUndefined();
+      expect(isAttached(1)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("continues cleanup when a closed tab refuses to detach", async () => {
     await ensureAttached("a", 1);
     await ensureAttached("a", 2);

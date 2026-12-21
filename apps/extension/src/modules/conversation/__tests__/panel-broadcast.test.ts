@@ -458,6 +458,35 @@ describe("adopting a run this panel did not dispatch", () => {
     expect(s.messages.at(-1)).toMatchObject({ role: "user", content: "skip step b" });
   });
 
+  it("keeps a failed run failed when Stop's ack and a late done arrive", () => {
+    // The board still lists a run whose cleanup is stuck; Stop broadcasts a
+    // bare done immediately, and a later unwind may send another. Neither may
+    // re-adopt the failed run or turn its error band into an idle one.
+    useConversationStore.setState({
+      board: boardRun("c1"),
+      status: "running",
+      activeRunId: "run-c1",
+      runStartedAt: 1000,
+    });
+    port.fireMessage({
+      type: "error",
+      message: "Nenhuma etapa no navegador terminou em 8 minutos.",
+      conversationId: "c1",
+    });
+    expect(useConversationStore.getState().status).toBe("error");
+
+    useConversationStore.getState().stop();
+    expect(useConversationStore.getState().status).toBe("error");
+    port.fireMessage({ type: "done", conversationId: "c1" });
+
+    const s = useConversationStore.getState();
+    expect(s.status).toBe("error");
+    expect(s.activeRunId).toBeNull();
+    expect(s.messages.at(-1)?.role).toBe("error");
+    // No stop marker: a failure's own bubble is its closing word.
+    expect(s.messages.some((m) => m.role === "step")).toBe(false);
+  });
+
   it("does not revive a settled panel on a straggler", () => {
     // The board is already clear — the run released its slot.
     port.fireMessage({
