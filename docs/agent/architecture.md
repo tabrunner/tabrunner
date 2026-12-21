@@ -297,10 +297,12 @@ forms in either panel mode. A checked consequential click can run without a seco
 only once, when the exact site and specific button match the reviewed step. A generic
 button, a form or a different target needs confirmation at the point of action. The page's
 label is evidence, not a guarantee about what the site will do. The worker rechecks the
-target after a wait. Site grants cannot override a reviewed plan or deferred step. A draft
-on an adopted tab has its own check before the first page change. The SDK rechecks the
-policy for the same operation after a decision, so the answer must stay bound to that
-operation until dispatch.
+target after a wait. Every action card with a known page (a click, Enter or an evaluate on
+the driven tab) offers a task-wide grant for that host: clicks, Enter and scripts. Reviewing
+a plan clears earlier grants, so a fresh grant has to come from a card after the review; a
+grant never covers a deferred step or another host. A draft on an adopted tab has its own
+check before the first page change. The SDK rechecks the policy for the same operation after
+a decision, so the answer must stay bound to that operation until dispatch.
 
 `start-run.ts` parks the request on the run board before broadcasting `plan_approval`.
 `answerPlanApproval` accepts only a live panel or scheduled run and the exact request ID, once.
@@ -382,7 +384,8 @@ caps plus a total budget, and credential-shaped values (JWTs, bearer strings, co
 pairs, key names like `token`/`secret`) blocked outright — the run drives logged-in
 sessions, so blocking beats leaking into the transcript and the provider's logs. Both sit
 in `ACTION_TOOLS`: page-context JS can do anything a click can, so it waits for the same
-plan approval, with the code visible in the step row's args. The read half —
+plan approval, with the code visible in the step row's args, and its card names the driven
+tab's host so the user can allow scripts there for the rest of the task. The read half —
 `read_network_requests`, `read_console_messages` (`inspect.ts`) — stays outside the gate:
 per-tab ring buffers fed by the Network/Runtime domains enabled at debugger attach, so
 the failing request is already in the log when the model thinks to look. Requests carry

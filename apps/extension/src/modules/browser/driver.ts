@@ -30,6 +30,7 @@ import {
 import { focusTab } from "./focus-tab";
 import { withMarksClickThrough } from "./indicator";
 import { i18n } from "@/i18n";
+import { scopeHostOf } from "@/lib/host";
 import { truncate } from "@/lib/logger";
 import type { TabId } from "@/shared/types";
 
@@ -69,6 +70,8 @@ export interface BrowserDriver {
   click(ref: string): Promise<{ x: number; y: number }>;
   /** How the page names a ref, or the focused element with no ref — read before a click or Enter commits. */
   describeTarget(ref: string | null): Promise<RefTarget | null>;
+  /** The driven tab's normalized host (no `www.`), the key "allow on this site" uses for a script. */
+  pageHost(): Promise<string | null>;
   /** Whether the driven tab holds text the user typed and never sent (a draft). */
   holdsDraft(): Promise<boolean>;
   type(text: string): Promise<void>;
@@ -211,6 +214,14 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
 
     async describeTarget(ref) {
       return resolveTarget(current, ref);
+    },
+
+    async pageHost() {
+      try {
+        return scopeHostOf((await chrome.tabs.get(current)).url);
+      } catch {
+        return null;
+      }
     },
 
     async holdsDraft() {
