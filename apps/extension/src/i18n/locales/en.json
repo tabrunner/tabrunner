@@ -753,7 +753,8 @@
       "description": "Stop the running task",
       "none": "There is no task running here to stop.",
       "elsewhere": "No task is running in this chat. The current task belongs to another chat.",
-      "cancelledQueued": "Removed your task from the queue. Nothing was started."
+      "cancelledQueued": "Removed your task from the queue. Nothing was started.",
+      "cancelFailed": "Couldn't take your task out of the queue, so it may still start. Try /stop again."
     },
     "background": {
       "description": "Toggle whether the next task runs in the foreground or in the background",

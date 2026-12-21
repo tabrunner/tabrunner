@@ -177,7 +177,10 @@ const BUILTIN_COMMANDS: readonly (SlashCommand & { name: BuiltinCommandName })[]
       // from the queue is what "stop" means while nothing of ours is running.
       if (store.queuedRun) {
         store.cancelQueuedRun();
-        note(i18n.t("commands.stop.cancelledQueued"));
+        // The queue only lets go once the worker heard the cancel. A port that
+        // could not reach it leaves the task in line, and the note says so.
+        const stillQueued = useConversationStore.getState().queuedRun !== null;
+        note(i18n.t(stillQueued ? "commands.stop.cancelFailed" : "commands.stop.cancelledQueued"));
         return;
       }
       if (!runsHere(store)) {

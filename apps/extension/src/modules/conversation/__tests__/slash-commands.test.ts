@@ -13,6 +13,7 @@ import { useProvidersStore } from "@/modules/providers/ui";
 import { getProviders, saveProvider } from "@/modules/providers";
 import type { ProviderConfig } from "@/modules/providers/types";
 import type { Skill } from "@/modules/skills";
+import type { Command } from "@/shared/protocol";
 import { i18n } from "@/i18n";
 import ptBR from "@/i18n/locales/pt-BR.json";
 import es from "@/i18n/locales/es.json";
@@ -282,6 +283,40 @@ describe("/stop", () => {
   });
 
   it("takes a still-queued submission out of the line instead", () => {
+    const postMessage = vi.fn<(cmd: Command) => void>();
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      windows: { getCurrent: async () => ({ id: 1 }) },
+      runtime: {
+        ...chrome.runtime,
+        connect: () => ({
+          postMessage,
+          disconnect() {},
+          onMessage: { addListener() {} },
+          onDisconnect: { addListener() {} },
+        }),
+      },
+    });
+    try {
+      useConversationStore.setState({
+        status: "idle",
+        queuedRun: { id: "q1", position: 2, task: "check the price" },
+      });
+
+      command("stop").run(undefined);
+
+      expect(postMessage).toHaveBeenCalledWith({ type: "cancel_queued", id: "q1" });
+      expect(useConversationStore.getState().queuedRun).toBeNull();
+      expect(lastNote()).toBe(i18n.t("commands.stop.cancelledQueued"));
+    } finally {
+      useConversationStore.getState().disconnect();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not claim the task left the line when the worker never heard the cancel", () => {
+    // No port to the worker: the queued task will still start, so saying it was
+    // removed would be false.
     useConversationStore.setState({
       status: "idle",
       queuedRun: { id: "q1", position: 2, task: "check the price" },
@@ -289,8 +324,8 @@ describe("/stop", () => {
 
     command("stop").run(undefined);
 
-    expect(useConversationStore.getState().queuedRun).toBeNull();
-    expect(lastNote()).toContain("queue");
+    expect(useConversationStore.getState().queuedRun).not.toBeNull();
+    expect(lastNote()).toBe(i18n.t("commands.stop.cancelFailed"));
   });
 
   it("orients instead of failing silently when there is nothing to stop", () => {
@@ -599,7 +634,7 @@ describe("/loop", () => {
     expect(send).not.toHaveBeenCalled();
     expect(lastNote()).toContain("/loop every 1h at minute 5 say hi");
     expect(lastNote()).toContain("Chrome must be running");
-    expect(lastNote()).toContain("Approve the plan");
+    expect(lastNote()).toContain("Say yes to save it");
   });
 
   it("parks behind a live run and keeps the canonical command name", () => {

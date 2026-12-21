@@ -753,7 +753,8 @@
       "description": "Para a tarefa em execução",
       "none": "Não há nenhuma tarefa em andamento aqui para parar.",
       "elsewhere": "Não há tarefa em andamento nesta conversa. A tarefa atual é de outra conversa.",
-      "cancelledQueued": "Sua tarefa foi removida da fila. Nada chegou a começar."
+      "cancelledQueued": "Sua tarefa foi removida da fila. Nada chegou a começar.",
+      "cancelFailed": "Não deu para tirar sua tarefa da fila, então ela ainda pode começar. Tente /stop de novo."
     },
     "background": {
       "description": "Alterna se a próxima tarefa roda em primeiro ou em segundo plano",

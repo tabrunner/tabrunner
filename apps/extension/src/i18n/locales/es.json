@@ -753,7 +753,8 @@
       "description": "Detiene la tarea en curso",
       "none": "No hay ninguna tarea en curso aquí que detener.",
       "elsewhere": "No hay ninguna tarea en curso en este chat. La tarea actual pertenece a otro chat.",
-      "cancelledQueued": "Tu tarea se ha quitado de la cola. No se ha iniciado nada."
+      "cancelledQueued": "Tu tarea se ha quitado de la cola. No se ha iniciado nada.",
+      "cancelFailed": "No se pudo sacar tu tarea de la cola, así que aún podría empezar. Prueba /stop otra vez."
     },
     "background": {
       "description": "Alterna si la próxima tarea corre en primer o en segundo plano",
