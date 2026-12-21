@@ -526,7 +526,7 @@ describe("ChatGPT provider SSE parsing", () => {
       makeConfig({
         id: "opencode-go",
         name: "OpenCode Go",
-        baseUrl: "https://opencode.ai/zen/go/v1",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
         apiKey: "go-key",
         model: "muse-spark-1.3-contributor",
         sessionId: "conv-1",
@@ -545,7 +545,7 @@ describe("ChatGPT provider SSE parsing", () => {
     }
 
     const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
-    expect(url).toBe("https://opencode.ai/zen/go/v1/responses");
+    expect(url).toBe("https://opencode.ai/inference/go/openai/v1/responses");
     expect(init.headers).toMatchObject({
       authorization: "Bearer go-key",
       "x-opencode-session": "conv-1",

@@ -375,7 +375,7 @@ describe("gateway model routing", () => {
   const go: ProviderConfig = {
     ...zen,
     id: "opencode-go",
-    baseUrl: "https://opencode.ai/zen/go/v1",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
   };
 
   it("routes Zen Claude models to Anthropic Messages one level up", async () => {
@@ -406,22 +406,77 @@ describe("gateway model routing", () => {
     }
   });
 
-  it("routes Go Muse to Responses, Qwen Max to Messages, and keeps GLM on completions", async () => {
+  it("routes Go models across the v2 inference bases", async () => {
     const muse = await resolveProviderModel({ ...go, model: "muse-spark-1.3-contributor" });
     expect(muse.shape).toBe("responses");
-    expect(muse.baseUrl).toBe("https://opencode.ai/zen/go/v1");
+    expect(muse.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
     const qwen = await resolveProviderModel({ ...go, model: "qwen3.8-max" });
     expect(qwen.shape).toBe("anthropic");
-    expect(qwen.baseUrl).toBe("https://opencode.ai/zen/go");
+    expect(qwen.baseUrl).toBe("https://opencode.ai/inference/go/anthropic");
+    const gemini = await resolveProviderModel({ ...go, model: "gemini-3.8-flash" });
+    expect(gemini.shape).toBe("gemini");
+    expect(gemini.baseUrl).toBe("https://opencode.ai/inference/go/google/v1beta");
     const glm = await resolveProviderModel({ ...go, model: "glm-5.3" });
     expect(glm.shape).toBe("openai");
-    expect(glm.baseUrl).toBe("https://opencode.ai/zen/go/v1");
+    expect(glm.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
+    const minimax = await resolveProviderModel({ ...go, model: "minimax-m2.7" });
+    expect(minimax.shape).toBe("openai");
+    expect(minimax.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
   });
 
   it("never reroutes a non-gateway provider", async () => {
     const resolved = await resolveProviderModel({ ...openaiConfig, model: "gpt-5" });
     expect(resolved.shape).toBe("openai");
     expect(resolved.baseUrl).toBe("https://api.openai.com/v1");
+  });
+});
+
+describe("OpenCode Go model catalog filtering", () => {
+  const go: ProviderConfig = {
+    id: "opencode-go",
+    name: "OpenCode Go",
+    shape: "openai",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
+    apiKey: "sk-go",
+    createdAt: 0,
+  };
+
+  it("keeps only chat entries from Go's catalog", async () => {
+    stubFetch(200, {
+      data: [
+        { id: "deepseek-v4.1-flash", type: "chat", recommended_api: "chat-completions" },
+        { id: "glm-5.3", type: "chat" },
+        { id: "claude-sonnet-5-5", type: "chat", recommended_api: "messages" },
+        { id: "gpt-6-luna", recommended_api: "responses" },
+        { id: "gemini-3.8-flash", type: "chat", recommended_api: "generate-content" },
+        { id: "muse-spark-1.3", type: "chat", recommended_api: "interactions" },
+        { id: "gpt-6-luna-decision", type: "decision", recommended_api: "responses" },
+        { id: "gemini-decision-1", type: "chat", recommended_api: "decision" },
+        { id: "vector-model", type: "embedding", recommended_api: "embeddings" },
+        { id: "voice-model", type: "speech", recommended_api: "chat-completions" },
+      ],
+    });
+    expect((await listModels(go)).map((m) => m.id)).toEqual([
+      "deepseek-v4.1-flash",
+      "glm-5.3",
+      "claude-sonnet-5-5",
+      "gpt-6-luna",
+      "gemini-3.8-flash",
+      "muse-spark-1.3",
+    ]);
+  });
+
+  it("does not filter other providers by Go's catalog metadata", async () => {
+    stubFetch(200, {
+      data: [
+        { id: "decision-model", type: "decision", recommended_api: "decision" },
+        { id: "vector-model", type: "embedding", recommended_api: "embeddings" },
+      ],
+    });
+    expect((await listModels(openaiConfig)).map((m) => m.id)).toEqual([
+      "decision-model",
+      "vector-model",
+    ]);
   });
 });
 

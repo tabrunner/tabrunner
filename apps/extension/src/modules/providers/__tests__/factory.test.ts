@@ -3,7 +3,10 @@ import { createProvider } from "../factory";
 import { ProviderError } from "../types";
 import type { ResolvedProviderConfig } from "../types";
 
-function makeConfig(id = "go", baseUrl = "https://opencode.ai/zen/go/v1"): ResolvedProviderConfig {
+function makeConfig(
+  id = "go",
+  baseUrl = "https://opencode.ai/inference/go/openai/v1",
+): ResolvedProviderConfig {
   return {
     id,
     name: "OpenCode Go",
@@ -63,7 +66,7 @@ describe("createProvider concurrency gate", () => {
       return slot.response;
     });
 
-    const config = makeConfig("gate-test", "https://opencode.ai/zen/go/v1");
+    const config = makeConfig("gate-test", "https://opencode.ai/inference/go/openai/v1");
     // Five separate createProvider calls (main run, titler, memory extraction, etc.)
     const iters = Array.from({ length: 5 }, () => {
       const stream = createProvider({ ...config, sessionId: crypto.randomUUID() }).stream(

@@ -116,7 +116,7 @@ function userAgentRule(
 
 /**
  * OpenCode Zen's free tier only answers OpenCode's own User-Agent. Scoped to
- * `/zen/v1/`, so OpenCode Go (`/zen/go/v1/`) keeps asking as itself.
+ * `/zen/v1/`, so OpenCode Go (`/inference/go/…`) keeps asking as itself.
  */
 function zenUserAgentRule(): chrome.declarativeNetRequest.Rule {
   return userAgentRule(ZEN_UA_RULE_ID, OPENCODE_CLI_USER_AGENT, {

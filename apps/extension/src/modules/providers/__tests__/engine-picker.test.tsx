@@ -258,7 +258,7 @@ describe("model list failures", () => {
     id: "opencode-go",
     name: "OpenCode Go",
     shape: "openai",
-    baseUrl: "https://opencode.ai/zen/go/v1",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
     apiKey: "saved-key",
     createdAt: 0,
   };

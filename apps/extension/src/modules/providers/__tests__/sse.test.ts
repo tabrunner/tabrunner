@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createProvider } from "../factory";
+import { resolveProviderModel } from "../models";
 import { PRESETS } from "../presets";
 import { ProviderError, isRetryable, type ResolvedProviderConfig } from "../types";
 
@@ -275,7 +276,7 @@ describe("OpenAI provider SSE parsing", () => {
 
   it("words the data-policy gate as consent, never as a rejected key", async () => {
     const config: ResolvedProviderConfig = {
-      ...makeConfig("openai", "https://opencode.ai/zen/go/v1"),
+      ...makeConfig("openai", "https://opencode.ai/inference/go/openai/v1"),
       id: "opencode-go",
     };
     const provider = createOpenAIProvider(config);
@@ -465,6 +466,45 @@ describe("OpenAI provider SSE parsing", () => {
 });
 
 describe("Anthropic provider SSE parsing", () => {
+  it("sends OpenCode Go's Claude route to its v2 Messages endpoint with the session header", async () => {
+    const resolved = await resolveProviderModel({
+      id: "opencode-go",
+      name: "OpenCode Go",
+      shape: "openai",
+      baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      apiKey: "go-key",
+      model: "claude-sonnet-5-5",
+      createdAt: 0,
+    });
+    expect(resolved.shape).toBe("anthropic");
+    expect(resolved.baseUrl).toBe("https://opencode.ai/inference/go/anthropic");
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          sseStream([
+            `data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "Hello" } })}`,
+            `data: ${JSON.stringify({ type: "message_stop" })}`,
+          ]),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    for await (const d of createProvider({ ...resolved, sessionId: "conv-1" }).stream(
+      [],
+      [],
+      new AbortController().signal,
+    )) {
+      void d;
+    }
+
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url).toBe("https://opencode.ai/inference/go/anthropic/v1/messages");
+    const headers = init?.headers as Record<string, string>;
+    expect(headers["x-opencode-session"]).toBe("conv-1");
+    expect(headers.Authorization).toBe("Bearer go-key");
+    vi.restoreAllMocks();
+  });
+
   it("parses text deltas", async () => {
     const config = makeConfig("anthropic", "https://api.anthropic.com");
     const provider = createAnthropicProvider(config);

@@ -285,6 +285,7 @@ function buildCoreShapeProvider(
         ...(effort ? { effort } : {}),
         ...(preset?.path ? { path: preset.path } : {}),
         ...(config.auth?.projectId ? { projectId: config.auth.projectId } : {}),
+        ...(Object.keys(extraHeaders).length > 0 ? { headers: extraHeaders } : {}),
       });
     }
   }
