@@ -145,7 +145,7 @@
       }
     },
     "bypassPermissions": "Ignorar permissões",
-    "bypassPermissionsHint": "Execute tarefas do painel sem revisão do plano nem confirmações de ação. O TabRunner ainda pergunta antes de ferramentas de MCP remotas, ao criar um agendamento e em páginas com texto que você ainda não enviou."
+    "bypassPermissionsHint": "As tarefas do painel começam sem revisão do plano e agem sem perguntar, até para enviar ou pagar. O TabRunner ainda pergunta antes de usar uma ferramenta de servidor MCP, criar um agendamento ou mexer em uma página com texto que você ainda não enviou."
   },
   "instructions": {
     "title": "Instruções",
