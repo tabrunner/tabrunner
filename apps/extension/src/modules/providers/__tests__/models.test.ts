@@ -45,6 +45,18 @@ function stubFetch(status: number, body: unknown) {
   return mock;
 }
 
+/** ChatGPT's catalog needs ProviderKit's npm lookup of the newest Codex version first. */
+function stubChatGptFetch(status: number, body: unknown) {
+  const mock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    if (String(input).startsWith("https://registry.npmjs.org/")) {
+      return new Response(JSON.stringify({ version: "0.179.0" }), { status: 200 });
+    }
+    return new Response(JSON.stringify(body), { status });
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
 function enableZenForTest(): void {
   const preset = PRESETS.find((entry) => entry.id === "opencode");
   if (!preset) throw new Error("Missing disabled Zen integration");
@@ -510,21 +522,23 @@ describe("account and free model discovery", () => {
   };
 
   it("uses the account catalog and priority, not a static Responses shelf", async () => {
-    const mock = stubFetch(200, catalog);
+    const mock = stubChatGptFetch(200, catalog);
     await saveProvider(chatgpt);
     const models = await listStoredModels(chatgpt);
     expect(models.map((model) => model.id)).toEqual(["account-first", "account-second"]);
-    const [url, init] = mock.mock.calls[0]!;
-    expect(url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.0.0-test");
+    const [url, init] = mock.mock.calls.find(([input]) =>
+      String(input).includes("/backend-api/codex/models"),
+    )!;
+    expect(url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.179.0");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer account-models-token");
     expect(new Headers(init?.headers).get("ChatGPT-Account-Id")).toBe("account-1");
     expect(knownModels(chatgpt)).toEqual(models);
     expect((await resolveProviderModel(chatgpt)).model).toBe("account-first");
-    expect(mock.mock.calls.every(([, request]) => request?.method === "GET")).toBe(true);
+    expect(mock.mock.calls.every(([, request]) => (request?.method ?? "GET") === "GET")).toBe(true);
   });
 
   it("validates pins against the account list without silently changing them", async () => {
-    stubFetch(200, catalog);
+    stubChatGptFetch(200, catalog);
     await saveProvider(chatgpt);
     await expect(resolveProviderModel({ ...chatgpt, model: "gpt-6-sol" })).rejects.toMatchObject({
       kind: "model",
@@ -537,10 +551,10 @@ describe("account and free model discovery", () => {
 
   it("keeps empty and failed account lists distinct, with no static fallback", async () => {
     await saveProvider(chatgpt);
-    stubFetch(200, { models: [] });
+    stubChatGptFetch(200, { models: [] });
     await expect(resolveProviderModel(chatgpt)).rejects.toMatchObject({ kind: "model" });
     expect(knownModels(chatgpt)).toEqual([]);
-    stubFetch(401, { error: "unauthorized" });
+    stubChatGptFetch(401, { error: "unauthorized" });
     await expect(resolveProviderModel(chatgpt)).rejects.toMatchObject({
       kind: "auth",
       status: 401,
@@ -558,7 +572,7 @@ describe("account and free model discovery", () => {
   });
 
   it("sends only account-supported effort without rewriting the stored choice", async () => {
-    stubFetch(200, catalog);
+    stubChatGptFetch(200, catalog);
     await saveProvider(chatgpt);
     const config: ProviderConfig = { ...chatgpt, model: "account-first", reasoningEffort: "max" };
     expect((await resolveProviderModel(config)).reasoningEffort).toBeUndefined();

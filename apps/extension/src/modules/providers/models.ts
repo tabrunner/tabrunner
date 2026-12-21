@@ -104,7 +104,10 @@ export async function listModels(
         },
         {
           baseUrl: config.baseUrl,
-          clientVersion: chrome.runtime.getManifest().version,
+          // Leave clientVersion unset: ProviderKit looks up the newest stable
+          // Codex version on npm. The endpoint filters the account's catalog by
+          // minimal_client_version, and the extension's own version is far
+          // lower, which returned an empty list for every account.
           signal,
           timeoutMs: 8_000,
         },
