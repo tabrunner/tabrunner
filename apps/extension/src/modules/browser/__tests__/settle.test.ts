@@ -34,13 +34,15 @@ const runtime = { lastError: undefined as { message: string } | undefined };
 /**
  * A page script waits for document_idle, as chrome.scripting does by default:
  * a call made while the document is still parsing answers once it is ready.
- * It answers with the url of the document it ran in.
+ * It answers with the url and time origin of the document it ran in.
  */
 let documentReady = false;
+/** Each new document gets its own; a reload is the only way it changes here. */
+let documentOrigin = 1;
 const idleWaiters: Array<() => void> = [];
 function executeScript() {
-  return new Promise<Array<{ result: string }>>((resolve) => {
-    const answer = () => resolve([{ result: tab.url }]);
+  return new Promise<Array<{ result: { href: string; origin: number } }>>((resolve) => {
+    const answer = () => resolve([{ result: { href: tab.url, origin: documentOrigin } }]);
     if (documentReady) answer();
     else idleWaiters.push(answer);
   });
@@ -241,6 +243,22 @@ describe("waitForLoad readiness", () => {
 
     tab.url = "https://example.com";
     await emit("complete");
+    await loading;
+    expect(subscribed()).toBe(0);
+  });
+
+  it("waits through a reload for the new document, not the page it replaces", async () => {
+    // The address stays the same, so the old page passes every fresh-load check.
+    tab.status = "complete";
+    await ready();
+    let loaded = false;
+    const loading = waitForLoad(1, 5_000, documentOrigin).then(() => (loaded = true));
+    // The old page changing its title reports the tab "complete" without a load.
+    for (const fn of [...listeners]) fn(tab.id, {}, tab);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(loaded).toBe(false);
+
+    documentOrigin += 1; // the new document commits
     await loading;
     expect(subscribed()).toBe(0);
   });

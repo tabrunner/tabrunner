@@ -97,6 +97,7 @@ const ACTION_TOOLS = new Set([
   "delegate",
   "navigate",
   "go_back",
+  "reload",
   "open_tab",
   "close_tab",
   "click",
@@ -139,8 +140,15 @@ export function isGatedTool(name: string): boolean {
 
 const PAGE_WORK_TOOLS = new Set(["click", "type", "fill", "press_key", "evaluate"]);
 const PAGE_STATE_TOOLS = new Set(["click", "type", "fill", "press_key"]);
-const NEW_PAGE_TOOLS = new Set(["navigate", "go_back", "open_tab", "switch_tab", "delegate"]);
-const TOUCHES_PAGE = new Set([...PAGE_WORK_TOOLS, "navigate", "go_back"]);
+const NEW_PAGE_TOOLS = new Set([
+  "navigate",
+  "go_back",
+  "reload",
+  "open_tab",
+  "switch_tab",
+  "delegate",
+]);
+const TOUCHES_PAGE = new Set([...PAGE_WORK_TOOLS, "navigate", "go_back", "reload"]);
 
 const cancelledAfterFailure = (name: string) =>
   `Earlier action \`${name}\` in this turn failed. Its error is in that call's result. This call did not run. Re-observe the page before retrying.`;
@@ -829,6 +837,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       const args = request.arguments;
       if (revising && STEP_TOOLS.has(name)) return { refuse: i18n.t("plan.revisionNote") };
       if (isGatedTool(name) && !approvedPlan) {
+        // Nothing ran and the model plans next, so the user has nothing to act on:
+        // the note is the model's alone, never a red row in the chat.
         log.warn(`tool ${name} blocked - no approved plan yet`, args);
         return { refuse: JSON.stringify({ error: i18n.t("errors.planGateModel") }) };
       }

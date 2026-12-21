@@ -224,6 +224,17 @@ would cancel every "scroll down, then click what I already saw" batch over a ref
 still good. The failure direction elsewhere is conservative: an autocomplete opening
 mid-form-fill costs one extra round trip, never a wrong click.
 
+**A page that failed to load gets `reload`.** Blank, stuck on placeholder boxes or a
+spinner, or on a connection error: the model judges that from what it reads, and the
+driver judges whether a reload is safe. It refuses a page holding unsent text (a reload
+erases it), a history entry reached by `form_submit` (a reload can send the form again;
+Chrome's own resubmit dialog is the backstop for a form result already reloaded), and a
+third reload of one address in a run. A reload keeps the address, so the old page passes
+every ready check until the new one commits: `waitForLoad`'s `replacing` argument carries
+the old document's `performance.timeOrigin`, and only a different origin or a status
+change to `complete` ends the wait. Nothing reloads on its own: a page that loaded slowly
+and a page that failed look the same to a timer.
+
 **Review and execution in the panel.** `autoApprovePlan` defaults to true. Routine
 plans start immediately. A plan with `confirm_steps` waits for review first. Turning the
 setting off brings every initial plan to review. `plan` carries a title and up to 20

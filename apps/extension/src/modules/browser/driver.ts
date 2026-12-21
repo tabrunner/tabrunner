@@ -22,6 +22,7 @@ import {
   evaluateRaw,
   navigateToUrl,
   goBack as goBackInTab,
+  reloadTab,
   waitForLoad,
   settleIfLoading,
   ensureAttached,
@@ -99,6 +100,11 @@ export interface BrowserDriver {
   key(key: string, modifiers?: string[]): Promise<void>;
   /** Back one entry in the driven tab's history — the way out of a dead end. */
   goBack(): Promise<void>;
+  /**
+   * Load the driven tab's page again, for a page that failed to load. Refuses a
+   * page with unsent text, one reached by a form, and a third try at one address.
+   */
+  reload(): Promise<void>;
   scrollDown(amount?: number): Promise<void>;
   scrollUp(amount?: number): Promise<void>;
   screenshot(): Promise<string>;
@@ -177,6 +183,9 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
   const noteAction = (tabId: TabId) => {
     if (tabId === unactedTabId) unactedTabId = null;
   };
+  // ponytail: two reloads per address per run. A page still broken after that
+  // needs the user, not a third try; a per-page backoff would be the upgrade.
+  const reloads = new Map<string, number>();
 
   const driver: BrowserDriver = {
     get unactedTab() {
@@ -285,6 +294,23 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
     async goBack() {
       const tabId = current;
       await goBackInTab(tabId);
+      noteAction(tabId);
+    },
+
+    async reload() {
+      const tabId = current;
+      // An error page takes no scripts and holds no text to lose.
+      if (await resolveDraft(tabId).catch(() => false)) {
+        throw new Error(i18n.t("errors.reloadDraft"));
+      }
+      const url = (await chrome.tabs.get(tabId)).url ?? "";
+      const count = reloads.get(url) ?? 0;
+      if (count >= 2) throw new Error(i18n.t("errors.reloadLimit"));
+      // Only the form check needs the debugger. A page it cannot attach to still
+      // reloads, with Chrome's own resubmit prompt as the backstop.
+      await ensureAttached(ownerId, tabId).catch(() => {});
+      reloads.set(url, count + 1);
+      await reloadTab(tabId);
       noteAction(tabId);
     },
 

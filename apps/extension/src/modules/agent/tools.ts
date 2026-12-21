@@ -164,6 +164,10 @@ export async function executeTool(
         await driver.goBack();
         return { ok: true };
 
+      case "reload":
+        await driver.reload();
+        return { ok: true };
+
       case "open_tab": {
         const tab = await driver.openTab(call.args.url as string);
         return { ok: true, data: tab };
@@ -475,6 +479,7 @@ export function formatSuccessSummary(tool: string, data: unknown): string {
       : i18n.t("errors.found", { count: total });
   }
   if (tool === "go_back") return i18n.t("errors.wentBack");
+  if (tool === "reload") return i18n.t("errors.reloaded");
   if (tool === "delegate") return delegateSummary(data as DelegateData);
   if (tool === "open_tab") {
     const { url } = (data ?? {}) as { url?: string };

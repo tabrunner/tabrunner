@@ -464,6 +464,30 @@ export async function navigateToUrl(tabId: TabId, url: string): Promise<void> {
   await refreshAgentIndicator(tabId);
 }
 
+/**
+ * Load the tab's page again, as the reload button does, and wait for the new
+ * document. Refuses a page reached by submitting a form: a reload can send the
+ * form again, a payment or a message included.
+ *
+ * ponytail: the transition type only says how this history entry was reached. A
+ * form result the user already reloaded reads as "reload"; Chrome's own resubmit
+ * dialog is the backstop there.
+ */
+export async function reloadTab(tabId: TabId): Promise<void> {
+  const history = (await send(tabId, "Page.getNavigationHistory").catch(() => null)) as {
+    currentIndex: number;
+    entries: { transitionType?: string }[];
+  } | null;
+  if (history?.entries[history.currentIndex]?.transitionType === "form_submit") {
+    throw new Error(i18n.t("errors.reloadAfterForm"));
+  }
+  const replacing =
+    (await runInPage(tabId, () => performance.timeOrigin, []).catch(() => undefined)) ?? null;
+  await chrome.tabs.reload(tabId);
+  await waitForLoad(tabId, undefined, replacing);
+  await refreshAgentIndicator(tabId);
+}
+
 /** Back one entry in the tab's own history — the way out of a dead end. */
 export async function goBack(tabId: TabId): Promise<void> {
   try {
@@ -540,12 +564,16 @@ const READY_RETRY_MS = 250;
  * pages Chrome keeps scripts off (error pages, restricted urls), where the
  * tab's own "complete" still ends the wait.
  */
-async function documentReady(tabId: TabId): Promise<boolean> {
+async function documentReady(tabId: TabId, replacing?: number | null): Promise<boolean> {
   try {
-    const href = await runInPage(tabId, () => location.href, []);
-    if (!href || href === "about:blank") return false;
+    const page = await runInPage(
+      tabId,
+      () => ({ href: location.href, origin: performance.timeOrigin }),
+      [],
+    );
+    if (!page?.href || page.href === "about:blank" || page.origin === replacing) return false;
     const tab = await chrome.tabs.get(tabId);
-    return !tab.pendingUrl && tab.url === href;
+    return !tab.pendingUrl && tab.url === page.href;
   } catch {
     return false;
   }
@@ -563,8 +591,18 @@ async function documentReady(tabId: TabId): Promise<boolean> {
  * full timeout on a page that stopped existing. The mid-batch settle is what
  * made that ordinary: a click can close its own tab, and the batch behind it
  * should hear about it in milliseconds, not in half a minute.
+ *
+ * `replacing` is set by a reload: the address stays the same, so the page in
+ * the tab until the new one commits passes every check above. It holds the old
+ * document's time origin (null when the page could not be read, such as an
+ * error page), and only a different document or a fresh "complete" ends the wait.
  */
-export function waitForLoad(tabId: TabId, timeoutMs = 30_000): Promise<void> {
+export function waitForLoad(
+  tabId: TabId,
+  timeoutMs = 30_000,
+  replacing?: number | null,
+): Promise<void> {
+  const reloading = replacing !== undefined;
   return new Promise((resolve, reject) => {
     const check = (tab: chrome.tabs.Tab) =>
       tab.status === "complete" && !!tab.url && tab.url !== "about:blank";
@@ -583,7 +621,7 @@ export function waitForLoad(tabId: TabId, timeoutMs = 30_000): Promise<void> {
       else resolve();
     };
     const probe = () => {
-      void documentReady(tabId).then((isReady) => {
+      void documentReady(tabId, replacing).then((isReady) => {
         if (settled) return;
         if (isReady) done();
         else retry = setTimeout(probe, READY_RETRY_MS);
@@ -594,8 +632,9 @@ export function waitForLoad(tabId: TabId, timeoutMs = 30_000): Promise<void> {
       () => done(new Error(i18n.t("errors.pageLoadTimeout", { seconds: timeoutMs / 1000 }))),
       timeoutMs,
     );
-    const listener = (id: number, _info: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
-      if (id === tabId && check(tab)) done();
+    const listener = (id: number, info: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
+      // The old page's title or icon updates also arrive saying "complete".
+      if (id === tabId && check(tab) && (!reloading || info.status === "complete")) done();
     };
     const removed = (id: number) => {
       if (id === tabId) done(new Error(i18n.t("errors.tabClosedWhileLoading")));
@@ -610,7 +649,7 @@ export function waitForLoad(tabId: TabId, timeoutMs = 30_000): Promise<void> {
     // Chrome from logging it as unchecked.
     chrome.tabs.get(tabId, (tab) => {
       if (!tab) done(new Error(i18n.t("errors.tabGone")));
-      else if (check(tab)) done();
+      else if (!reloading && check(tab)) done();
     });
     probe();
   });
