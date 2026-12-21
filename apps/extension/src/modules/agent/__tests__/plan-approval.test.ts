@@ -82,8 +82,8 @@ describe("runAgentLoop plan approval gate", () => {
     expect(results[0]?.content).toContain(i18n.t("errors.planGateModel"));
   });
 
-  it("gives the bounced step a drawer to open, not just a red mark", async () => {
-    const steps: { tool: string; ok?: boolean; detail?: string }[] = [];
+  it("keeps the plan gate's note to the model out of the chat", async () => {
+    const steps: { tool: string; ok?: boolean }[] = [];
     const provider = scriptedProvider([[call("click", { ref: "e1" })], [planCall(["Click it"])]]);
     await runAgentLoop({
       provider,
@@ -96,9 +96,8 @@ describe("runAgentLoop plan approval gate", () => {
       },
     });
 
-    const blocked = steps.find((s) => s.ok === false);
-    expect(blocked?.tool).toBe("click");
-    expect(blocked?.detail).toBe(i18n.t("errors.planGateModel"));
+    // Nothing ran and the model planned next: no failed row for the user to decode.
+    expect(steps.filter((s) => s.ok === false)).toEqual([]);
   });
 
   it("lets the agent reach the page it must read before it can plan", async () => {

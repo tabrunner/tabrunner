@@ -181,8 +181,9 @@ it is how the agent reaches the page it must read first, which for a run startin
 on the tab it's driving is the normal opening move. A turn's calls run with `plan`
 hoisted first (`runFirst`). Models routinely batch the plan with the step it opens with,
 and in wire order that step would bounce off the gate its own approval was about to open.
-A bounced call gets a step row with a `detail`, so the red ✗ opens like every other row
-instead of dead-ending on "Blocked".
+A bounced call draws nothing in the chat. Nothing ran, the model plans next, and the
+refusal is an instruction written for the model, so a red row only made people decode a
+note that was never theirs. The warn log keeps it for diagnosis.
 
 **A turn's calls are a batch, and the loop stops it at whatever invalidates the rest.**
 The model wrote them all against one page state, so the calls behind a failed action were
@@ -222,6 +223,21 @@ lazy-loading page streams in as you scroll are expected — counting them as the
 would cancel every "scroll down, then click what I already saw" batch over a ref that is
 still good. The failure direction elsewhere is conservative: an autocomplete opening
 mid-form-fill costs one extra round trip, never a wrong click.
+
+**A page that failed to load gets `reload`.** Blank, stuck on placeholder boxes or a
+spinner, or on a connection error: the model judges that from what it reads, and the
+driver judges whether a reload is safe. Chrome's `tabs.reload` re-sends a form's POST
+without asking (checked in Chrome for Testing: the server saw the POST twice), so `reload`
+loads the page's address instead, which is always a GET: a form result comes back fresh and
+nothing is sent again. Only an address with a `#fragment` needs a real reload, because
+loading it again only scrolls the same document; that path runs only when
+`Page.getNavigationHistory` shows the entry was not reached by `form_submit`, and refuses
+when the history cannot be read. The driver also refuses a page holding unsent text (a
+reload erases it) and a third reload of one address in a run. A reload keeps the address, so the old page passes
+every ready check until the new one commits: `waitForLoad`'s `replacing` argument carries
+the old document's `performance.timeOrigin`, and only a different origin or a status
+change to `complete` ends the wait. Nothing reloads on its own: a page that loaded slowly
+and a page that failed look the same to a timer.
 
 **Review and execution in the panel.** `autoApprovePlan` defaults to true. Routine
 plans start immediately. A plan with `confirm_steps` waits for review first. Turning the
