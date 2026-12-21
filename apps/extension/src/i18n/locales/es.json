@@ -576,6 +576,9 @@
     "useModel": "Usar",
     "freeTextPlaceholder": "Escribe un ID de modelo",
     "noModelListHint": "No se pudo cargar la lista de modelos de este endpoint. Prueba Actualizar modelos o escribe un ID de modelo abajo.",
+    "authFailedKey": "{{name}} no aceptó la clave guardada. Escribe una clave nueva para cargar los modelos.",
+    "authFailedAccount": "{{name}} no aceptó la cuenta guardada. Inicia sesión de nuevo para cargar los modelos.",
+    "enterNewKey": "Escribe una clave nueva",
     "effortHint": "Esfuerzo de razonamiento para la próxima tarea. Si el proveedor no admite el nivel elegido, su error aparecerá en el chat.",
     "effortUnavailable": "No disponible en este modelo",
     "effort": {

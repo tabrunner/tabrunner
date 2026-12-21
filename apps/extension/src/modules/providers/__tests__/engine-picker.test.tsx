@@ -22,8 +22,10 @@ vi.mock("@/components/Popover", () => ({
 }));
 vi.mock("../ui/UsageSection", () => ({ UsageSection: () => null }));
 vi.mock("../ui/AddProviderDialog", () => ({
-  AddProviderDialog: ({ open }: ComponentProps<typeof AddProviderDialog>) =>
-    open ? <div role="dialog">Add provider</div> : null,
+  AddProviderDialog: ({ open, initialProvider }: ComponentProps<typeof AddProviderDialog>) =>
+    open ? (
+      <div role="dialog">{initialProvider ? `Update ${initialProvider.id}` : "Add provider"}</div>
+    ) : null,
 }));
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -173,6 +175,7 @@ describe("account model picker", () => {
     await act(async () => finish(Response.json({ error: "unavailable" }, { status: 503 })));
     expect(button("saved-model")).toBeDefined();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("may be out of date");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("503");
     expect(button("Refresh models").disabled).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -247,5 +250,107 @@ describe("account model picker", () => {
     const input = container.querySelector("input");
     if (!(input instanceof HTMLInputElement)) throw new Error("Missing manual model input");
     expect(button("Use")).toBeDefined();
+  });
+});
+
+describe("model list failures", () => {
+  const go: ProviderConfig = {
+    id: "opencode-go",
+    name: "OpenCode Go",
+    shape: "openai",
+    baseUrl: "https://opencode.ai/zen/go/v1",
+    apiKey: "saved-key",
+    createdAt: 0,
+  };
+
+  it("offers a new key for a refused key and shows the real failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ error: { message: "Invalid API key" } }, { status: 401 }),
+        ),
+    );
+    await render(go);
+    const alert = container.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("didn't accept the saved key");
+    expect(alert).toContain("401");
+    expect(alert).toContain("Invalid API key");
+    expect(alert).not.toContain("Try Refresh models");
+    expect(button("Refresh models")).toBeDefined();
+    expect(container.querySelector("input")).toBeDefined();
+    await act(async () => button("Enter a new key").click());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toBe("Update opencode-go");
+  });
+
+  it("does not blame the key for a rate-limited list failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ error: { message: "Rate limit reached" } }, { status: 429 }),
+        ),
+    );
+    await render(go);
+    const alert = container.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("Rate limit reached");
+    expect(alert).toContain("429");
+    expect(alert).not.toContain("didn't accept");
+    expect(container.textContent).not.toContain("Enter a new key");
+    expect(button("Refresh models")).toBeDefined();
+    expect(container.querySelector("input")).toBeDefined();
+  });
+
+  it("offers sign in again when a signed-in provider refuses its credential", async () => {
+    const claude: ProviderConfig = {
+      id: "claude",
+      name: "Claude",
+      shape: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "",
+      auth: {
+        accessToken: "refused-token",
+        refreshToken: "refresh",
+        expiresAt: Date.now() + 3_600_000,
+      },
+      createdAt: 0,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(Response.json({ error: { message: "Unauthorized" } }, { status: 401 })),
+    );
+    await render(claude);
+    const alert = container.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("didn't accept the saved account");
+    expect(alert).toContain("401");
+    expect(alert).toContain("Unauthorized");
+    expect(container.querySelector("input")).toBeDefined();
+    expect(button("Refresh models")).toBeDefined();
+    await act(async () => button("Sign in again").click());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toBe("Update claude");
+  });
+
+  it("shows the refusal in the required-list branch and offers sign in again", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).startsWith("https://registry.npmjs.org/")) {
+          return Response.json({ version: "0.179.0" });
+        }
+        return Response.json({ error: { message: "Unauthorized" } }, { status: 401 });
+      }),
+    );
+    await render(provider("refused-token"));
+    const alert = container.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("didn't accept the saved account");
+    expect(alert).toContain("401");
+    expect(alert).not.toContain("Check your connection");
+    expect(button("Refresh models")).toBeDefined();
+    await act(async () => button("Sign in again").click());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toBe("Update chatgpt");
   });
 });

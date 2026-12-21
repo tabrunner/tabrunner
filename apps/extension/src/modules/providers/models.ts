@@ -268,6 +268,21 @@ export async function isKeyRejected(
 }
 
 /**
+ * Whether a failed model listing is a credential refusal a fresh sign-in or
+ * key would fix. Rate limits, missing list routes, timeouts and transport
+ * failures stay ordinary failures: retrying or a manual model id is the way
+ * forward, and the UI must not tell the person their key is wrong.
+ */
+export function isListAuthFailure(error: unknown): boolean {
+  if (!(error instanceof ProviderError)) return false;
+  if (error.kind === "auth") return true;
+  const status = error.status;
+  if (status === 401 || status === 403) return true;
+  if (!status || status === 429 || status >= 500) return false;
+  return classifyHttp(status, error.message) === "auth";
+}
+
+/**
  * Newest model wins; ties or missing timestamps keep the first entry. The
  * first is the codebase's auto convention everywhere else (the run's
  * `preset.models[0]` fallback, `resolvedModel`, the picker's auto row), and

@@ -576,6 +576,9 @@
     "useModel": "Usar",
     "freeTextPlaceholder": "Digite o ID do modelo",
     "noModelListHint": "Não foi possível carregar a lista de modelos deste endpoint. Tente Atualizar modelos ou digite o ID de um modelo abaixo.",
+    "authFailedKey": "{{name}} não aceitou a chave salva. Digite uma nova chave para carregar os modelos.",
+    "authFailedAccount": "{{name}} não aceitou a conta salva. Entre novamente para carregar os modelos.",
+    "enterNewKey": "Digite uma nova chave",
     "effortHint": "Esforço de raciocínio para a próxima tarefa. Se o provedor não aceitar o nível escolhido, o erro dele aparecerá na conversa.",
     "effortUnavailable": "Indisponível neste modelo",
     "effort": {

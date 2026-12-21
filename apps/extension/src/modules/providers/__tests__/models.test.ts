@@ -4,6 +4,7 @@ import {
   effectiveEffort,
   effortLevels,
   isKeyRejected,
+  isListAuthFailure,
   listStoredModels,
   knownModels,
   modelsTarget,
@@ -620,6 +621,23 @@ describe("disabled chat providers", () => {
     await expect(listStoredModels(zen)).rejects.toMatchObject({ status: 410, kind: "model" });
     await expect(listModels(zen)).rejects.toMatchObject({ status: 410, kind: "model" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("model list auth failure classification", () => {
+  it("treats 401, 403 and auth kinds as credential refusals", () => {
+    expect(isListAuthFailure(new ProviderError("refused", 401))).toBe(true);
+    expect(isListAuthFailure(new ProviderError("refused", 403))).toBe(true);
+    expect(isListAuthFailure(new ProviderError("expired", 0, "auth"))).toBe(true);
+  });
+
+  it("keeps rate limits, missing routes, timeouts, network and server errors ordinary", () => {
+    expect(isListAuthFailure(new ProviderError("invalid api key", 429))).toBe(false);
+    expect(isListAuthFailure(new ProviderError("not found", 404))).toBe(false);
+    expect(isListAuthFailure(new ProviderError("timed out", 0, "timeout"))).toBe(false);
+    expect(isListAuthFailure(new ProviderError("offline", 0, "network"))).toBe(false);
+    expect(isListAuthFailure(new ProviderError("unavailable", 503))).toBe(false);
+    expect(isListAuthFailure(new Error("Failed to fetch"))).toBe(false);
   });
 });
 
