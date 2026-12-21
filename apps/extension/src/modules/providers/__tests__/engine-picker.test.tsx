@@ -77,67 +77,6 @@ function catalog(id: string): Response {
   return Response.json({ models: [{ slug: id, visibility: "list" }] });
 }
 
-describe("disabled chat provider", () => {
-  const retired: ProviderConfig = {
-    id: "opencode",
-    name: "OpenCode Zen",
-    shape: "openai",
-    baseUrl: "https://opencode.ai/zen/v1",
-    apiKey: "saved-key",
-    model: "big-pickle",
-    reasoningEffort: "high",
-    createdAt: 0,
-  };
-
-  it("keeps the saved pin visible without fetching models and offers its one supported alternative", async () => {
-    const alternative = provider("picker-alternative");
-    const onPick = vi.fn();
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    vi.stubGlobal("fetch", fetch);
-    await render(retired, [retired, alternative], onPick);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "OpenCode Zen is unavailable for chats",
-    );
-    expect(container.querySelector("input")).toBeNull();
-    expect(container.textContent).not.toContain("big-pickle");
-    expect(container.textContent).not.toContain("Reasoning effort");
-    expect(container.querySelectorAll("button[aria-pressed]")).toHaveLength(1);
-    expect(onPick).not.toHaveBeenCalled();
-    const tab = container.querySelector('button[aria-pressed="false"]');
-    if (!(tab instanceof HTMLButtonElement)) throw new Error("Missing alternative provider");
-    expect(tab.title).toContain("ChatGPT");
-    expect(tab.textContent).toBe("ChatGPT (Subscription)");
-    await act(async () => tab.click());
-    expect(onPick).toHaveBeenCalledWith({ providerId: alternative.id }, false);
-    expect(useProvidersStore.getState().providers[0]).toEqual(retired);
-  });
-
-  it("offers adding a provider when no supported alternative is configured", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    vi.stubGlobal("fetch", fetch);
-    await render(retired);
-    expect(container.querySelector('[role="group"]')).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
-    await act(async () => button("Add a provider…").click());
-    expect(container.querySelector('[role="dialog"]')?.textContent).toBe("Add provider");
-    expect(useProvidersStore.getState().providers).toEqual([retired]);
-  });
-
-  it("never offers Zen as a provider tab beside supported choices", async () => {
-    const active = provider("picker-supported");
-    writeModelsCache(modelsTarget(active), [{ id: "available-model" }]);
-    const go: ProviderConfig = { ...retired, id: "opencode-go", name: "OpenCode Go" };
-    await render(active, [retired, active, go]);
-    const tabs = Array.from(container.querySelectorAll("button[aria-pressed]"));
-    expect(tabs).toHaveLength(2);
-    expect(tabs.map((tab) => tab.getAttribute("title"))).toEqual([
-      "ChatGPT (Subscription)",
-      expect.stringContaining("OpenCode Go"),
-    ]);
-  });
-});
-
 describe("account model picker", () => {
   it("offers one explicit retry after failure without a loop or an unverified model", async () => {
     const fetch = vi

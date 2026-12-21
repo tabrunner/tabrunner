@@ -32,6 +32,7 @@ const log = createLogger("provider-origin");
 const RULE_ID = 1;
 const ZEN_UA_RULE_ID = 2;
 const ANTIGRAVITY_UA_RULE_ID = 3;
+const ZEN_CONSOLE_UA_RULE_ID = 4;
 
 /**
  * `chrome.tabs.TAB_ID_NONE` as a literal. A request that belongs to no tab is
@@ -101,7 +102,7 @@ export function providerHosts(): string[] {
 function userAgentRule(
   id: number,
   userAgent: string,
-  match: { urlFilter: string } | { requestDomains: string[] },
+  match: { urlFilter: string } | { regexFilter: string } | { requestDomains: string[] },
 ): chrome.declarativeNetRequest.Rule {
   return {
     id,
@@ -115,13 +116,33 @@ function userAgentRule(
 }
 
 /**
- * OpenCode Zen's free tier only answers OpenCode's own User-Agent. Scoped to
- * `/zen/v1/`, so OpenCode Go (`/inference/go/…`) keeps asking as itself.
+ * OpenCode Zen's free tier and Console sign-in only answer OpenCode's own
+ * User-Agent. Scoped to Zen's three inference hosts and the Console device
+ * flow, so OpenCode Go (`/inference/go/…`) keeps asking as itself and the
+ * user's own browsing of opencode.ai keeps its browser UA.
  */
 function zenUserAgentRule(): chrome.declarativeNetRequest.Rule {
   return userAgentRule(ZEN_UA_RULE_ID, OPENCODE_CLI_USER_AGENT, {
-    urlFilter: "||opencode.ai/zen/v1/",
+    regexFilter: "^https://opencode\\.ai/inference/(openai|anthropic|google)/",
   });
+}
+
+/**
+ * Console device sign-in runs from extension pages (options and side panel),
+ * whose requests carry a tab id, so this rule cannot use the worker-only tab
+ * boundary. It is scoped to Console's auth endpoints and XHR, which only the
+ * extension's sign-in flow calls.
+ */
+function zenConsoleUserAgentRule(): chrome.declarativeNetRequest.Rule {
+  return {
+    id: ZEN_CONSOLE_UA_RULE_ID,
+    priority: 1,
+    action: {
+      type: "modifyHeaders",
+      requestHeaders: [{ header: "user-agent", operation: "set", value: OPENCODE_CLI_USER_AGENT }],
+    },
+    condition: { urlFilter: "||opencode.ai/console/auth/", resourceTypes: ["xmlhttprequest"] },
+  };
 }
 
 /**
@@ -175,7 +196,7 @@ export function initProviderOriginStrip(): void {
   const hosts = providerHosts();
   void chrome.declarativeNetRequest
     .updateSessionRules({
-      removeRuleIds: [RULE_ID, ZEN_UA_RULE_ID, ANTIGRAVITY_UA_RULE_ID],
+      removeRuleIds: [RULE_ID, ZEN_UA_RULE_ID, ANTIGRAVITY_UA_RULE_ID, ZEN_CONSOLE_UA_RULE_ID],
       addRules: [
         {
           id: RULE_ID,
@@ -201,6 +222,7 @@ export function initProviderOriginStrip(): void {
           },
         },
         zenUserAgentRule(),
+        zenConsoleUserAgentRule(),
         antigravityUserAgentRule(""),
       ],
     })

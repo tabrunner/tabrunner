@@ -18,8 +18,7 @@ import {
   readModelsCache,
 } from "../models";
 import { providerDisplayName } from "../presets";
-import { canSignIn, isChatProviderSupported, isOAuthProvider } from "../status";
-import { usesZenFreeAccess } from "../zen";
+import { canSignIn, isOAuthProvider } from "../status";
 import { supportsUsage } from "../usage";
 import { EFFORT_LABEL_KEYS, isEffort } from "../types";
 import type { ConversationEngine, ModelInfo, ProviderConfig } from "../types";
@@ -273,8 +272,7 @@ function ModelList({
   }>({ saved: provider.model, value: provider.model ?? "" });
   const manualModel =
     manualDraft.saved === provider.model ? manualDraft.value : (provider.model ?? "");
-  const requiresList =
-    provider.id === "chatgpt" || provider.id === "antigravity" || usesZenFreeAccess(provider);
+  const requiresList = provider.id === "chatgpt" || provider.id === "antigravity";
   const listed: ModelInfo[] = models;
   const autoTarget = pickLatestModel(listed);
   const authAction = canSignIn(provider.id)
@@ -378,11 +376,7 @@ function ModelList({
       <div className="mb-1 flex items-center justify-between gap-2 px-1.5">
         {requiresList && (
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-            {t(
-              usesZenFreeAccess(provider)
-                ? "enginePicker.freeModels"
-                : "enginePicker.accountModels",
-            )}
+            {t("enginePicker.accountModels")}
           </p>
         )}
         <Button
@@ -513,37 +507,32 @@ export function EnginePicker({
   const alt = useRef(false);
   const [addOpen, setAddOpen] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
-  const supported = active ? isChatProviderSupported(active) : false;
-  const selectable = providers.filter(isChatProviderSupported);
-  const listing = useModels(supported && active ? active : null);
+  const selectable = providers;
+  const listing = useModels(active ?? null);
 
   // With zero providers the side panel shows Onboarding instead.
   if (!active) return null;
 
   // The trigger reads the cached/preset list synchronously — the warm fetch
   // must never be the price of painting the composer.
-  const known = supported ? knownModels(active) : [];
+  const known = knownModels(active);
   const autoTarget = pickLatestModel(known);
   // Only the levels this model takes. A stored level it does not take reads as
   // Default here, because that is what the run sends (resolveProviderModel).
   const modelId = active.model ?? autoTarget?.id;
-  const efforts = supported ? effortLevels(active, modelId) : [];
-  const effort = supported ? effectiveEffort(active, modelId) : undefined;
+  const efforts = effortLevels(active, modelId);
+  const effort = effectiveEffort(active, modelId);
   let modelName = autoTarget?.name ?? autoTarget?.id;
-  if (!supported) {
-    modelName = `${providerDisplayName(active)} · ${t("providerList.statusUnavailable")}`;
-  } else if (active.model) {
+  if (active.model) {
     modelName = known.find((m) => m.id === active.model)?.name ?? active.model;
   }
   const label = engineLabel({
-    auto: supported && active.model === undefined,
+    auto: active.model === undefined,
     modelName,
     autoText: t("modelPicker.auto"),
     ...(effort ? { effortLabel: t(EFFORT_LABEL_KEYS[effort]) } : {}),
   });
-  const triggerTitle = supported
-    ? t("enginePicker.triggerTitle", { label: label.full })
-    : t("errors.providerDisabled", { name: providerDisplayName(active) });
+  const triggerTitle = t("enginePicker.triggerTitle", { label: label.full });
 
   // Picking a model is the commit-and-close; everything else leaves the popover
   // open, because a tile click is normally the first half of a model change.
@@ -592,7 +581,7 @@ export function EnginePicker({
           onPointerDownCapture={(e) => (alt.current = e.altKey)}
           onKeyDownCapture={(e) => (alt.current = e.altKey)}
         >
-          {(selectable.length > 1 || (!supported && selectable.length > 0)) && (
+          {selectable.length > 1 && (
             <ProviderTabs
               providers={selectable}
               activeId={active.id}
@@ -602,52 +591,44 @@ export function EnginePicker({
 
           {/* Keyed on the provider so a switch resets the filter with the list. */}
           <div className="flex flex-col gap-0.5">
-            {supported ? (
-              <ModelList
-                key={active.id}
-                provider={active}
-                {...listing}
-                onPick={pick}
-                onRetry={listing.retry}
-                onReauth={() => {
-                  setOpen(false);
-                  setReauthOpen(true);
-                }}
+            <ModelList
+              key={active.id}
+              provider={active}
+              {...listing}
+              onPick={pick}
+              onRetry={listing.retry}
+              onReauth={() => {
+                setOpen(false);
+                setReauthOpen(true);
+              }}
+            />
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2 dark:border-neutral-800">
+            <span className="shrink-0 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+              {t("modelPicker.reasoningEffort")}
+            </span>
+            {efforts.length > 0 ? (
+              <Select
+                size="sm"
+                variant="quiet"
+                className="min-w-0"
+                ariaLabel={t("modelPicker.reasoningEffort")}
+                title={t("modelPicker.effortHint")}
+                value={effort ?? "default"}
+                onChange={(v) => onPick({ effort: isEffort(v) ? v : undefined }, alt.current)}
+                options={effortOptions}
               />
             ) : (
-              <p role="status" className="px-2 py-1 text-xs text-neutral-600 dark:text-neutral-300">
-                {t("errors.providerDisabled", { name: providerDisplayName(active) })}
-              </p>
+              // A Select with only Default in it is a control that does nothing.
+              // Saying so keeps the row, so the setting does not seem to vanish.
+              <span className="min-w-0 px-2 py-1 text-right text-xs text-neutral-500 dark:text-neutral-400">
+                {t("modelPicker.effortUnavailable")}
+              </span>
             )}
           </div>
 
-          {supported && (
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2 dark:border-neutral-800">
-              <span className="shrink-0 text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                {t("modelPicker.reasoningEffort")}
-              </span>
-              {efforts.length > 0 ? (
-                <Select
-                  size="sm"
-                  variant="quiet"
-                  className="min-w-0"
-                  ariaLabel={t("modelPicker.reasoningEffort")}
-                  title={t("modelPicker.effortHint")}
-                  value={effort ?? "default"}
-                  onChange={(v) => onPick({ effort: isEffort(v) ? v : undefined }, alt.current)}
-                  options={effortOptions}
-                />
-              ) : (
-                // A Select with only Default in it is a control that does nothing.
-                // Saying so keeps the row, so the setting does not seem to vanish.
-                <span className="min-w-0 px-2 py-1 text-right text-xs text-neutral-500 dark:text-neutral-400">
-                  {t("modelPicker.effortUnavailable")}
-                </span>
-              )}
-            </div>
-          )}
-
-          {supported && supportsUsage(active.id) && (
+          {supportsUsage(active.id) && (
             <div className="mt-2 border-t border-neutral-100 pt-2 dark:border-neutral-800">
               {/* Keyed: the section's snapshot is fetched per provider, and a key
                 change is the only correct remount when active moves under us. */}

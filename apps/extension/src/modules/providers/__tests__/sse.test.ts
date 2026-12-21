@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createProvider } from "../factory";
 import { resolveProviderModel } from "../models";
-import { PRESETS } from "../presets";
 import { ProviderError, isRetryable, type ResolvedProviderConfig } from "../types";
 
 function createOpenAIProvider(config: ResolvedProviderConfig) {
@@ -242,38 +241,6 @@ describe("OpenAI provider SSE parsing", () => {
     vi.restoreAllMocks();
   });
 
-  it("sends the OpenCode session on Zen turns carrying a conversation", async () => {
-    const preset = PRESETS.find((p) => p.id === "opencode");
-    const wasDisabled = preset?.disabled;
-    if (preset) delete preset.disabled;
-    const config: ResolvedProviderConfig = {
-      ...makeConfig("openai", "https://opencode.ai/zen/v1"),
-      id: "opencode",
-      sessionId: "conv-1",
-    };
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(sseStream(["data: [DONE]"]), {
-        status: 200,
-        headers: { "content-type": "text/event-stream" },
-      }),
-    );
-    try {
-      for await (const d of createOpenAIProvider(config).stream(
-        [],
-        [],
-        new AbortController().signal,
-      )) {
-        void d;
-      }
-      const headers = spy.mock.calls[0]![1]?.headers as Record<string, string>;
-      // The free tier checks the id's shape, so the conversation id is forged into it.
-      expect(headers["x-opencode-session"]).toMatch(/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
-    } finally {
-      if (preset && wasDisabled) preset.disabled = true;
-      vi.restoreAllMocks();
-    }
-  });
-
   it("words the data-policy gate as consent, never as a rejected key", async () => {
     const config: ResolvedProviderConfig = {
       ...makeConfig("openai", "https://opencode.ai/inference/go/openai/v1"),
@@ -421,47 +388,6 @@ describe("OpenAI provider SSE parsing", () => {
     })();
     expect((error as ProviderError).kind).toBe("model");
     vi.restoreAllMocks();
-  });
-
-  it("omits the session header without a conversation or off Zen", async () => {
-    const preset = PRESETS.find((p) => p.id === "opencode");
-    const wasDisabled = preset?.disabled;
-    if (preset) delete preset.disabled;
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(sseStream(["data: [DONE]"]), {
-          status: 200,
-          headers: { "content-type": "text/event-stream" },
-        }),
-    );
-    try {
-      const noSession: ResolvedProviderConfig = {
-        ...makeConfig("openai", "https://opencode.ai/zen/v1"),
-        id: "opencode",
-      };
-      for await (const d of createOpenAIProvider(noSession).stream(
-        [],
-        [],
-        new AbortController().signal,
-      )) {
-        void d;
-      }
-      const plain = makeConfig("openai", "https://api.openai.com/v1");
-      for await (const d of createOpenAIProvider({ ...plain, sessionId: "conv-1" }).stream(
-        [],
-        [],
-        new AbortController().signal,
-      )) {
-        void d;
-      }
-      for (const call of spy.mock.calls) {
-        const headers = call[1]?.headers as Record<string, string>;
-        expect(headers["x-opencode-session"]).toBeUndefined();
-      }
-    } finally {
-      if (preset && wasDisabled) preset.disabled = true;
-      vi.restoreAllMocks();
-    }
   });
 });
 

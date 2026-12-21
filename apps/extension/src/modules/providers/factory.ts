@@ -6,6 +6,7 @@ import {
   createResponsesProvider as createCoreResponsesProvider,
   EMPTY_USAGE,
   parseToolArgs,
+  presetAdapter,
   ProviderError as CoreProviderError,
   streamWatch,
   toGeminiToolSchema,
@@ -33,10 +34,9 @@ import { ProviderError } from "./types";
 import { createAnthropicProvider as createClaudeOAuthProvider } from "./anthropic";
 import { ensureProviderCredential } from "./credential";
 import { logCacheUsage, normalizeCoreError, sessionHeaders } from "./http";
+import { routeModel } from "./models";
 import { stampAntigravityUserAgent } from "./origin";
 import { PRESETS } from "./presets";
-import { assertChatProviderSupported } from "./status";
-import { offerZenRead } from "./zen";
 
 const MAX_CONCURRENT_PER_PROVIDER = 4;
 
@@ -304,6 +304,23 @@ function buildCoreProvider(base: ResolvedProviderConfig): CoreProvider {
     async *createStream(messages, tools, opts: StreamOptions = {}) {
       const signal = opts.signal;
       const config = await unlessAborted(ensureProviderCredential(base), signal);
+      if (config.id === "opencode") {
+        // Zen's request shape (CLI harness, session identity, wire routing) is
+        // @providerkit/core's opencode-zen preset adapter, not this file's
+        // shape switch. No config.baseUrl: the preset's routes pick the host.
+        const shape = routeModel(preset, config.baseUrl, config.model)?.shape ?? config.shape;
+        const zen = presetAdapter("opencode-zen", {
+          apiKey: config.apiKey,
+          model: config.model,
+          ...(config.reasoningEffort ? { effort: config.reasoningEffort } : {}),
+          ...(shape === "anthropic" ? { maxTokens: anthropicMaxTokens(config.model) } : {}),
+        });
+        yield* zen.createStream(messages, tools, {
+          ...opts,
+          ...(config.sessionId ? { sessionId: config.sessionId } : {}),
+        });
+        return;
+      }
       const session = await unlessAborted(sessionHeaders(config.id, config.sessionId), signal);
       if (config.shape === "gemini" && config.id === "antigravity") {
         await unlessAborted(stampAntigravityUserAgent(bareGeminiModelId(config.model)), signal);
@@ -397,7 +414,7 @@ async function* streamFromCore(
   signal: AbortSignal,
 ): AsyncGenerator<Delta> {
   const coreMessages = toCoreMessages(messages);
-  const coreTools = toCoreTools(offerZenRead(config, tools), config.shape);
+  const coreTools = toCoreTools(tools, config.shape);
   const toolAcc = new Map<
     number,
     { id: string; name: string; args: string; thoughtSignature?: string }
@@ -623,7 +640,6 @@ export function asCoreProvider(
 
 /** Factory: builds a gated, watchdog-guarded core Provider for @providerkit/agents. */
 export function createCoreProvider(config: ResolvedProviderConfig): CoreProvider {
-  assertChatProviderSupported(config);
   if (usesRetainedClaudePlanAdapter(config)) {
     return asCoreProvider(
       wrapRetainedProvider(config, createClaudeOAuthProvider(config)),
@@ -638,10 +654,7 @@ export function createCoreProvider(config: ResolvedProviderConfig): CoreProvider
     model: config.model,
     async *createStream(messages, tools, opts: StreamOptions = {}) {
       const shapedTools = toCoreTools(
-        offerZenRead(
-          config,
-          tools.map((t) => ({ name: t.name, description: t.description, params: t.inputSchema })),
-        ),
+        tools.map((t) => ({ name: t.name, description: t.description, params: t.inputSchema })),
         config.shape,
       );
       try {
@@ -673,7 +686,6 @@ export function createCoreProvider(config: ResolvedProviderConfig): CoreProvider
 
 /** Factory: builds a gated, watchdog-guarded provider on @providerkit/core. */
 export function createProvider(config: ResolvedProviderConfig): ChatProvider {
-  assertChatProviderSupported(config);
   if (usesRetainedClaudePlanAdapter(config)) {
     return wrapRetainedProvider(config, createClaudeOAuthProvider(config));
   }

@@ -4,12 +4,7 @@ import { activeProviderOf, useProvidersStore } from "./store";
 import { ProviderMark } from "./ProviderIcon";
 import { AddProviderDialog } from "./AddProviderDialog";
 import { PRESETS, providerDisplayName } from "../presets";
-import {
-  byCredentialStatus,
-  canSignIn,
-  credentialStatus,
-  isChatProviderSupported,
-} from "../status";
+import { byCredentialStatus, canSignIn, credentialStatus } from "../status";
 import { Button } from "@/components/Button";
 import { CometPose } from "@/components/CometPose";
 import { DotIcon } from "@/components/Icon";
@@ -92,22 +87,20 @@ export function ProviderList() {
       {ordered.map((p) => {
         const preset = PRESETS.find((pr) => pr.id === p.id);
         const name = providerDisplayName(p);
-        const supported = isChatProviderSupported(p);
         const isActive = p.id === active?.id;
         const host = preset ? null : hostOf(p.baseUrl);
         const connected = credentialStatus(p) === "connected";
         const signsIn = canSignIn(p.id);
         let status = t("providerList.statusNoKey");
-        if (!supported) status = t("providerList.statusUnavailable");
-        else if (connected) status = p.auth?.account ?? t("providerList.statusConnected");
+        if (connected) status = p.auth?.account ?? t("providerList.statusConnected");
         else if (signsIn) status = t("providerList.statusNoSignIn");
-        let removeDescription = t("providerList.removeBody");
-        if (!supported) removeDescription = t("providerList.removeUnsupportedBody");
-        else if (isActive) removeDescription = t("providerList.removeActiveBody");
+        const removeDescription = isActive
+          ? t("providerList.removeActiveBody")
+          : t("providerList.removeBody");
         return (
           <li
             key={p.id}
-            className={`flex items-center justify-between rounded-lg border px-3 py-2 ${!supported ? "flex-wrap gap-y-2" : ""} ${
+            className={`flex items-center justify-between rounded-lg border px-3 py-2 ${
               isActive
                 ? "border-brand-500 bg-brand-50 dark:bg-brand-950"
                 : "border-neutral-200 dark:border-neutral-700"
@@ -141,14 +134,9 @@ export function ProviderList() {
               </div>
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2 pl-3">
-              {!supported && (
-                <AddProviderDialog
-                  trigger={<Button size="sm">{t("providerList.chooseAnother")}</Button>}
-                />
-              )}
-              {/* Never dead-end an unusable row: the one thing that fixes it is
-                  right here, opening the same form that would add it. */}
-              {supported && !connected && (
+              {/* Never dead-end a row without credentials: the one thing that
+                  fixes it is right here, opening the same form that would add it. */}
+              {!connected && (
                 <AddProviderDialog
                   initialProvider={p}
                   trigger={

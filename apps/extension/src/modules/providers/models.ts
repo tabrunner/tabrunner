@@ -7,16 +7,14 @@ import {
   apiUrl,
   classifyHttp,
   isTransportFailure,
-  isZenFreeModel,
-  OPENCODE_PUBLIC_API_KEY,
+  listModels as coreListModels,
   ProviderError as CoreProviderError,
+  type ListedModel,
 } from "@providerkit/core";
 import { listAntigravityModels, listChatGPTModels } from "@providerkit/core/auth";
-import { usesZenFreeAccess } from "./zen";
 import { anthropicHeaders, anthropicOAuthHeaders, networkError, providerHeaders } from "./http";
 import { ensureProviderCredential } from "./credential";
 import { stampAntigravityModelsUserAgent } from "./origin";
-import { assertChatProviderSupported } from "./status";
 import { i18n } from "@/i18n";
 
 /** What a model listing is keyed on — the connection, never the per-task choices. */
@@ -30,7 +28,7 @@ export function modelsTarget(p: ModelsTarget): ModelsTarget {
     // The host the credential is pinned to when the vendor picked one per
     // account (GitHub Copilot), else the preset's own.
     baseUrl: p.auth?.baseUrl ?? p.baseUrl,
-    apiKey: p.auth?.accessToken ?? (usesZenFreeAccess(p) ? OPENCODE_PUBLIC_API_KEY : p.apiKey),
+    apiKey: p.auth?.accessToken ?? p.apiKey,
     ...(p.auth ? { auth: p.auth } : {}),
   };
 }
@@ -47,7 +45,6 @@ export async function listStoredModels(
   p: ProviderConfig,
   signal?: AbortSignal,
 ): Promise<ModelInfo[]> {
-  assertChatProviderSupported(p);
   const target = modelsTarget(await ensureProviderCredential(p));
   const models = await listModels(target, signal);
   writeModelsCache(target, models);
@@ -89,15 +86,9 @@ export async function listModels(
   config: Pick<ProviderConfig, "shape" | "baseUrl" | "apiKey" | "auth"> & { id?: string },
   signal?: AbortSignal,
 ): Promise<ModelInfo[]> {
-  if (config.id) {
-    assertChatProviderSupported({
-      id: config.id,
-      name: PRESETS.find((preset) => preset.id === config.id)?.name ?? config.id,
-    });
-  }
   if (config.id === "chatgpt") {
-    try {
-      return await listChatGPTModels(
+    return listCoreCatalog(config, "ChatGPT", signal, () =>
+      listChatGPTModels(
         {
           accessToken: config.auth?.accessToken ?? config.apiKey,
           chatgptAccountId: config.auth?.chatgptAccountId,
@@ -111,46 +102,30 @@ export async function listModels(
           signal,
           timeoutMs: 8_000,
         },
-      );
-    } catch (error) {
-      if (isTransportFailure(error)) {
-        throw networkError({ id: config.id, name: "ChatGPT", auth: config.auth });
-      }
-      if (!(error instanceof CoreProviderError)) throw error;
-      throw new ProviderError(
-        i18n.t("errors.modelListError", {
-          status: error.status ?? 0,
-          detail: error.body ?? error.message,
-        }),
-        error.status ?? 0,
-        error.kind,
-      );
-    }
+      ),
+    );
   }
   if (config.id === "antigravity") {
     await stampAntigravityModelsUserAgent();
-    try {
-      return await listAntigravityModels(
+    return listCoreCatalog(config, "Google Antigravity", signal, () =>
+      listAntigravityModels(
         {
           accessToken: config.auth?.accessToken ?? config.apiKey,
           ...(config.auth?.projectId ? { projectId: config.auth.projectId } : {}),
         },
         { signal, timeoutMs: 8_000 },
-      );
-    } catch (error) {
-      if (isTransportFailure(error)) {
-        throw networkError({ id: config.id, name: "Google Antigravity", auth: config.auth });
-      }
-      if (!(error instanceof CoreProviderError)) throw error;
-      throw new ProviderError(
-        i18n.t("errors.modelListError", {
-          status: error.status ?? 0,
-          detail: error.body ?? error.message,
-        }),
-        error.status ?? 0,
-        error.kind,
-      );
-    }
+      ),
+    );
+  }
+  if (config.id === "opencode") {
+    return listCoreCatalog(config, "OpenCode Zen", signal, () =>
+      coreListModels({
+        preset: "opencode-zen",
+        apiKey: config.apiKey,
+        ...(signal ? { signal } : {}),
+        timeoutMs: 8_000,
+      }),
+    );
   }
   // Native Gemini lists at GET {base}/models with the key in a header, and
   // answers a different shape ({models:[{name:"models/x"}]}) parsed below.
@@ -164,7 +139,7 @@ export async function listModels(
         ? anthropicOAuthHeaders(config.apiKey)
         : anthropicHeaders(config.apiKey)
       : {
-          Authorization: `Bearer ${usesZenFreeAccess(config) ? OPENCODE_PUBLIC_API_KEY : config.apiKey}`,
+          Authorization: `Bearer ${config.apiKey}`,
           ...providerHeaders(config.id ?? ""),
         };
 
@@ -178,11 +153,44 @@ export async function listModels(
   }
 
   const entries = parseModelEntries(await res.json(), config.id);
-  const chat =
-    config.shape === "openai" || config.shape === "responses"
-      ? entries.filter((m) => !isNonChatModel(m.id))
-      : entries;
-  return usesZenFreeAccess(config) ? chat.filter((model) => isZenFreeModel(model.id)) : chat;
+  return config.shape === "openai" || config.shape === "responses"
+    ? entries.filter((m) => !isNonChatModel(m.id))
+    : entries;
+}
+
+/**
+ * Run one of @providerkit/core's catalog readers and translate its failures to
+ * TabRunner's error envelope. Core returns the same model shape for every
+ * provider; keep the fields TabRunner's pickers read.
+ */
+async function listCoreCatalog(
+  config: Pick<ProviderConfig, "shape" | "baseUrl" | "apiKey" | "auth"> & { id?: string },
+  name: string,
+  signal: AbortSignal | undefined,
+  fetchCatalog: () => Promise<ListedModel[]>,
+): Promise<ModelInfo[]> {
+  try {
+    return (await fetchCatalog()).map((entry) => ({
+      id: entry.id,
+      ...(entry.name ? { name: entry.name } : {}),
+      ...(entry.created !== undefined ? { created: entry.created } : {}),
+      ...(entry.contextLength !== undefined ? { contextLength: entry.contextLength } : {}),
+      ...(entry.reasoningEfforts ? { reasoningEfforts: entry.reasoningEfforts } : {}),
+    }));
+  } catch (error) {
+    if (isTransportFailure(error)) {
+      throw networkError({ id: config.id ?? "", name, auth: config.auth });
+    }
+    if (!(error instanceof CoreProviderError)) throw error;
+    throw new ProviderError(
+      i18n.t("errors.modelListError", {
+        status: error.status ?? 0,
+        detail: error.body ?? error.message,
+      }),
+      error.status ?? 0,
+      error.kind,
+    );
+  }
 }
 
 /**
@@ -313,7 +321,6 @@ export function pickLatestModel(models: ModelInfo[]): ModelInfo | undefined {
 export async function resolveProviderModel(
   config: ProviderConfig,
 ): Promise<ResolvedProviderConfig> {
-  assertChatProviderSupported(config);
   // Image support is a property of the family, not the model — no endpoint
   // ships per-model vision flags, so the preset is the single source.
   const preset = PRESETS.find((p) => p.id === config.id);
@@ -365,7 +372,7 @@ export function effectiveEffort(
 
 /** The model id, before routing: persisted choice or newest from live listing. */
 async function resolveModelId(config: ProviderConfig): Promise<string> {
-  if (config.id === "chatgpt" || config.id === "antigravity" || usesZenFreeAccess(config)) {
+  if (config.id === "chatgpt" || config.id === "antigravity") {
     const models = await listStoredModels(config);
     if (config.model && !models.some((model) => model.id === config.model)) {
       throw new ProviderError(
@@ -396,12 +403,11 @@ async function resolveModelId(config: ProviderConfig): Promise<string> {
 
 /**
  * The wire endpoint a gateway model actually lives on. A route carrying its own
- * `baseUrl` uses it verbatim (OpenCode Go's v2 Anthropic and Gemini bases). A
- * legacy shape-only route (OpenCode Zen) keeps the old rule: Anthropic Messages
- * sits one level up from the preset's `/v1` base, so it sheds the `/v1` suffix
- * the preset carries and the adapter appends `/v1/messages`; other shapes stay
- * on the preset's base. Free Zen models and unmatched ids stay on the preset's
- * default shape and base.
+ * `baseUrl` uses it verbatim (OpenCode Zen's and Go's v2 inference hosts). A
+ * legacy shape-only route keeps the old rule: Anthropic Messages sits one level
+ * up from the preset's `/v1` base, so it sheds the `/v1` suffix the preset
+ * carries and the adapter appends `/v1/messages`; other shapes stay on the
+ * preset's base. Unmatched ids stay on the preset's default shape and base.
  */
 export function routeModel(
   preset: ProviderPreset | undefined,
@@ -409,7 +415,6 @@ export function routeModel(
   model: string,
 ): Pick<ResolvedProviderConfig, "shape" | "baseUrl"> | undefined {
   if (!preset?.modelRoutes) return undefined;
-  if (preset.free && isZenFreeModel(model)) return undefined;
   const match = preset.modelRoutes.find((rule) =>
     rule.prefixes.some((prefix) => model.startsWith(prefix)),
   );

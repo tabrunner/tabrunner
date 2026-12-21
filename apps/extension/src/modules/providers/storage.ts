@@ -1,3 +1,4 @@
+import { OPENCODE_PUBLIC_API_KEY } from "@providerkit/core";
 import { defineItem } from "@/lib/storage";
 import { engineProvider } from "./engine";
 import type { ConversationEngine, ProviderConfig } from "./types";
@@ -17,12 +18,12 @@ export async function getProvider(id: string): Promise<ProviderConfig | undefine
 
 /**
  * Forward-only row migrations, applied on read — stored rows converge the
- * next time anything saves them. One rule right now: Gemini moved from the
+ * next time anything saves them. Three rules right now: Gemini moved from the
  * OpenAI-compatible shim to the native endpoint (thought signatures only
- * survive there), so a stored shim row is re-pointed instead of left
- * spinning on textless turns. Custom rows are never touched — only the
- * preset's own id plus its old base trigger this. OpenCode Go moved from
- * `/zen/go/v1` to OpenCode's v2 inference bases; its default base follows.
+ * survive there); OpenCode Go moved from `/zen/go/v1` to OpenCode's v2
+ * inference bases; and OpenCode Zen moved to the v2 inference hosts and no
+ * longer takes anonymous public access. Custom rows are never touched — only
+ * the preset's own id plus its old values trigger this.
  */
 function migrateProviderRow(p: ProviderConfig): ProviderConfig {
   if (p.id === "gemini" && p.baseUrl.endsWith("/v1beta/openai")) {
@@ -30,6 +31,17 @@ function migrateProviderRow(p: ProviderConfig): ProviderConfig {
   }
   if (p.id === "opencode-go" && p.baseUrl.replace(/\/+$/, "") === "https://opencode.ai/zen/go/v1") {
     return { ...p, baseUrl: "https://opencode.ai/inference/go/openai/v1" };
+  }
+  if (p.id === "opencode") {
+    const legacyBase = p.baseUrl.replace(/\/+$/, "") === "https://opencode.ai/zen/v1";
+    const publicKey = !p.auth && p.apiKey === OPENCODE_PUBLIC_API_KEY;
+    if (legacyBase || publicKey) {
+      return {
+        ...p,
+        ...(legacyBase ? { baseUrl: "https://opencode.ai/inference/openai/v1" } : {}),
+        ...(publicKey ? { apiKey: "" } : {}),
+      };
+    }
   }
   return p;
 }

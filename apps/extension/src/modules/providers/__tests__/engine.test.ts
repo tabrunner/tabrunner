@@ -28,25 +28,20 @@ describe("engineProvider", () => {
     expect(engineProvider([], "openai")).toBeUndefined();
   });
 
-  it("skips retired chat providers in the stored pick and first-provider fallback", () => {
-    const retired = provider("opencode");
-    const providers = [retired, ...ALL];
-    expect(engineProvider(providers, "opencode")).toBe(ANTHROPIC);
-    expect(engineProvider(providers, null)).toBe(ANTHROPIC);
-    expect(engineProvider([retired], "opencode")).toBeUndefined();
-    expect(engineProvider(providers, "opencode", { providerId: "deleted" })).toBe(ANTHROPIC);
+  it("falls back to the first configured row when the stored pick is not configured", () => {
+    expect(engineProvider(ALL, "missing")?.id).toBe("anthropic");
   });
 
-  it("keeps a saved Zen pin so a scheduled chat cannot switch to another paid provider", () => {
-    const retired = provider("opencode", { model: "saved-default" });
-    const resolved = engineProvider([retired, ...ALL], "openai", {
-      providerId: retired.id,
+  it("keeps a saved pin on its provider even when the stored default is another", () => {
+    const saved = provider("opencode", { model: "saved-default" });
+    const resolved = engineProvider([saved, ...ALL], "openai", {
+      providerId: saved.id,
       model: "big-pickle",
       effort: "low",
     });
-    expect(resolved).toMatchObject({ id: retired.id, model: "big-pickle", reasoningEffort: "low" });
-    expect(retired.model).toBe("saved-default");
-    expect(engineProvider([retired], null, { providerId: retired.id })?.id).toBe(retired.id);
+    expect(resolved).toMatchObject({ id: saved.id, model: "big-pickle", reasoningEffort: "low" });
+    expect(saved.model).toBe("saved-default");
+    expect(engineProvider([saved], null, { providerId: saved.id })?.id).toBe(saved.id);
   });
 
   it("lets the pin outrank the stored pick", () => {
