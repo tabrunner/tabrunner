@@ -306,8 +306,9 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
       const url = (await chrome.tabs.get(tabId)).url ?? "";
       const count = reloads.get(url) ?? 0;
       if (count >= 2) throw new Error(i18n.t("errors.reloadLimit"));
-      // Only the form check needs the debugger. A page it cannot attach to still
-      // reloads, with Chrome's own resubmit prompt as the backstop.
+      // Only a #fragment page's form check needs the debugger, and reloadTab
+      // refuses that page when the check cannot run. Every other page reloads
+      // as a plain load of its address, attached or not.
       await ensureAttached(ownerId, tabId).catch(() => {});
       reloads.set(url, count + 1);
       await reloadTab(tabId);

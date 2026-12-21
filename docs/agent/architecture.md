@@ -226,10 +226,14 @@ mid-form-fill costs one extra round trip, never a wrong click.
 
 **A page that failed to load gets `reload`.** Blank, stuck on placeholder boxes or a
 spinner, or on a connection error: the model judges that from what it reads, and the
-driver judges whether a reload is safe. It refuses a page holding unsent text (a reload
-erases it), a history entry reached by `form_submit` (a reload can send the form again;
-Chrome's own resubmit dialog is the backstop for a form result already reloaded), and a
-third reload of one address in a run. A reload keeps the address, so the old page passes
+driver judges whether a reload is safe. Chrome's `tabs.reload` re-sends a form's POST
+without asking (checked in Chrome for Testing: the server saw the POST twice), so `reload`
+loads the page's address instead, which is always a GET: a form result comes back fresh and
+nothing is sent again. Only an address with a `#fragment` needs a real reload, because
+loading it again only scrolls the same document; that path runs only when
+`Page.getNavigationHistory` shows the entry was not reached by `form_submit`, and refuses
+when the history cannot be read. The driver also refuses a page holding unsent text (a
+reload erases it) and a third reload of one address in a run. A reload keeps the address, so the old page passes
 every ready check until the new one commits: `waitForLoad`'s `replacing` argument carries
 the old document's `performance.timeOrigin`, and only a different origin or a status
 change to `complete` ends the wait. Nothing reloads on its own: a page that loaded slowly

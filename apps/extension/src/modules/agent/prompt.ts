@@ -477,7 +477,7 @@ const TOOL_DEFS: ToolDef[] = [
   {
     name: "reload",
     description:
-      "Load the current page again, like the reload button. Use it when the page did not load: it stays blank, shows only gray placeholder boxes or a spinner after you looked twice, or shows a connection error. read_network_requests tells you first whether its data failed to arrive. Never reload to refresh data already on screen. It refuses a page with text the user has not sent and a page reached by submitting a form, and stops after two reloads of one page. Then ask the user.",
+      "Load the current page again, like the reload button. Use it when the page did not load: it stays blank, shows only gray placeholder boxes or a spinner after you looked twice, or shows a connection error. read_network_requests tells you first whether its data failed to arrive. Never reload to refresh data already on screen. A page reached by a form loads its address again without sending the form. It refuses when the page has text the user has not sent or a reload could send a form again, and stops after two reloads of one page. Then ask the user.",
     params: {
       type: "object",
       properties: {

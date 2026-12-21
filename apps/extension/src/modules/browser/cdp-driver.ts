@@ -465,25 +465,36 @@ export async function navigateToUrl(tabId: TabId, url: string): Promise<void> {
 }
 
 /**
- * Load the tab's page again, as the reload button does, and wait for the new
- * document. Refuses a page reached by submitting a form: a reload can send the
- * form again, a payment or a message included.
+ * Load the tab's page again and wait for the new document. Chrome's reload
+ * re-sends a form's POST without asking (a payment, a message), so the page is
+ * loaded from its address instead: always a GET, and a form result comes back
+ * fresh without sending anything. An address with a #fragment is the exception,
+ * since loading it again only scrolls the same document. Only a real reload
+ * renews those, so it runs only when the history shows the page was not reached
+ * by a form, and is refused when that cannot be read.
  *
- * ponytail: the transition type only says how this history entry was reached. A
- * form result the user already reloaded reads as "reload"; Chrome's own resubmit
- * dialog is the backstop there.
+ * ponytail: the transition type says how this entry was reached, not whether it
+ * still carries a POST. A form result with a #fragment that someone already
+ * reloaded reads as "reload". Upgrade path: the document request's method from
+ * the network capture.
  */
 export async function reloadTab(tabId: TabId): Promise<void> {
-  const history = (await send(tabId, "Page.getNavigationHistory").catch(() => null)) as {
-    currentIndex: number;
-    entries: { transitionType?: string }[];
-  } | null;
-  if (history?.entries[history.currentIndex]?.transitionType === "form_submit") {
-    throw new Error(i18n.t("errors.reloadAfterForm"));
-  }
+  const { url = "" } = await chrome.tabs.get(tabId);
   const replacing =
     (await runInPage(tabId, () => performance.timeOrigin, []).catch(() => undefined)) ?? null;
-  await chrome.tabs.reload(tabId);
+  if (!URL.canParse(url) || !new URL(url).hash) {
+    await chrome.tabs.update(tabId, { url });
+  } else {
+    const history = (await send(tabId, "Page.getNavigationHistory").catch(() => null)) as {
+      currentIndex: number;
+      entries: { transitionType?: string }[];
+    } | null;
+    const entry = history?.entries[history.currentIndex];
+    if (!entry || entry.transitionType === "form_submit") {
+      throw new Error(i18n.t("errors.reloadAfterForm"));
+    }
+    await chrome.tabs.reload(tabId);
+  }
   await waitForLoad(tabId, undefined, replacing);
   await refreshAgentIndicator(tabId);
 }

@@ -1225,7 +1225,7 @@
     "wentBack": "Went back",
     "reloaded": "Reloaded the page",
     "reloadDraft": "This page has text that hasn't been sent, and a reload would erase it. Ask the user first.",
-    "reloadAfterForm": "This page came from a submitted form, and a reload could send it again. Ask the user first.",
+    "reloadAfterForm": "Reloading this page could send its form again. Ask the user first.",
     "reloadLimit": "This page was already reloaded twice and still doesn't work. Ask the user what to do.",
     "openedTabAt": "Opened {{host}}",
     "openedTab": "Opened a new tab",
