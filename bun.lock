@@ -103,7 +103,7 @@
     "@ideare/kit": "0.4.0",
     "@modelcontextprotocol/sdk": "^1.22.0",
     "@providerkit/agents": "0.4.7",
-    "@providerkit/core": "0.39.1",
+    "@providerkit/core": "0.39.2",
     "@resvg/resvg-js": "^2.6.2",
     "@shadcn/react": "^0.3.0",
     "@tailwindcss/vite": "^4.3.3",
@@ -498,7 +498,7 @@
 
     "@providerkit/agents": ["@providerkit/agents@0.4.7", "", { "peerDependencies": { "@gusnips/server": "^0.19.0 || ^0.20.0 || ^0.21.0", "@jitl/quickjs-wasmfile-release-sync": "^0.32.0", "@modelcontextprotocol/sdk": "^1.32.2", "@opentelemetry/api": "^1.10.0", "@providerkit/core": "^0.35.1 || ^0.36.0 || ^0.37.0 || ^0.38.0 || ^0.39.0", "quickjs-emscripten-core": "^0.32.0" }, "optionalPeers": ["@gusnips/server", "@jitl/quickjs-wasmfile-release-sync", "@modelcontextprotocol/sdk", "@opentelemetry/api", "quickjs-emscripten-core"] }, "sha512-UgkCgEarQljdNOi8GREiVnbyb9FogaUK5N0HZlCTdsI6NlDmoBII85TzpfxRDXgvUJkFScXqdpquhanzmJgkOw=="],
 
-    "@providerkit/core": ["@providerkit/core@0.39.1", "", { "peerDependencies": { "@opentelemetry/api": "^1.10.0", "zod": "^4" }, "optionalPeers": ["@opentelemetry/api", "zod"] }, "sha512-CysMjlROLv/SeUuzABUGghZ4kqSWQIPvN3ocvO1zutx/QbZY+izeBixc/4VfAZ4ngCZsNs66crWXSXDO4dcseA=="],
+    "@providerkit/core": ["@providerkit/core@0.39.2", "", { "peerDependencies": { "@opentelemetry/api": "^1.10.0", "zod": "^4" }, "optionalPeers": ["@opentelemetry/api", "zod"] }, "sha512-CMPuBy/o5hdDdClkSmNPBf7O77cj6RrOi/mslkDjWbo//SMubI/ou3yMFPNlOLWlOUhEqF25H10hvp/tugDYRA=="],
 
     "@puppeteer/browsers": ["@puppeteer/browsers@3.1.0", "", { "dependencies": { "modern-tar": "^0.7.6", "yargs": "^18.0.0" }, "peerDependencies": { "proxy-agent": ">=8.0.1", "yauzl": "^2.10.0 || ^3.4.0" }, "optionalPeers": ["proxy-agent", "yauzl"], "bin": { "browsers": "lib/main-cli.js" } }, "sha512-RDLpio3fH/qrj5k4DVY6eyiN8tCS0Zovd/6jW//n605oeqkWcUjn+3k+9ZtZBnbwMpsu0F7xDIiKXvVmG5c5Bw=="],
 

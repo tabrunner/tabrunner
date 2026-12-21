@@ -62,6 +62,55 @@ describe("parseChatGptUsage", () => {
       }),
     ).toEqual({ fiveHour: { usedPercent: 100, resetsAtMs: 1_786_000_000_000 } });
   });
+
+  it("classifies windows by limit_window_seconds, not slot order", () => {
+    expect(
+      parseChatGptUsage({
+        plan_type: "prolite",
+        rate_limit: {
+          primary_window: {
+            used_percent: 80,
+            limit_window_seconds: 604_800,
+            reset_at: 1_795_309_788,
+          },
+          secondary_window: null,
+        },
+      }),
+    ).toEqual({
+      plan: "prolite",
+      weekly: { usedPercent: 80, resetsAtMs: 1_795_309_788_000 },
+    });
+    expect(
+      parseChatGptUsage({
+        rate_limit: {
+          primary_window: { used_percent: 12, limit_window_seconds: 604_800 },
+          secondary_window: { used_percent: 34, limit_window_seconds: 18_000 },
+        },
+      }),
+    ).toEqual({
+      fiveHour: { usedPercent: 34 },
+      weekly: { usedPercent: 12 },
+    });
+  });
+
+  it("omits windows of another length and still names a free plan", () => {
+    expect(
+      parseChatGptUsage({
+        plan_type: "free",
+        rate_limit: {
+          allowed: true,
+          limit_reached: false,
+          primary_window: {
+            used_percent: 0,
+            limit_window_seconds: 2_592_000,
+            reset_after_seconds: 2_592_000,
+            reset_at: 1_800_462_762,
+          },
+          secondary_window: null,
+        },
+      }),
+    ).toEqual({ plan: "free" });
+  });
 });
 
 describe("parseKimiUsage", () => {

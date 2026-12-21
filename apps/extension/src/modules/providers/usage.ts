@@ -92,17 +92,29 @@ export function parseClaudeUsage(body: unknown): Omit<ProviderUsage, "fetchedAt"
   return { ...(fiveHour && { fiveHour }), ...(weekly && { weekly }) };
 }
 
-/** ChatGPT: { plan_type, rate_limit: { primary_window: { used_percent }, secondary_window: {…} } }. */
+/**
+ * ChatGPT: { plan_type, rate_limit: { primary_window: { used_percent, limit_window_seconds },
+ * secondary_window: {…} } }. Windows are named by priority, not duration: a weekly-only or
+ * free plan reports another length in primary_window, so classify by `limit_window_seconds`
+ * (defaulting each slot to its usual length) and skip lengths with no row here.
+ */
 export function parseChatGptUsage(body: unknown): Omit<ProviderUsage, "fetchedAt"> {
   if (!isRecord(body)) return {};
   const rateLimit = isRecord(body.rate_limit) ? body.rate_limit : {};
-  const read = (key: string): UsageWindow | undefined => {
+  let fiveHour: UsageWindow | undefined;
+  let weekly: UsageWindow | undefined;
+  for (const [key, defaultSeconds] of [
+    ["primary_window", 18_000],
+    ["secondary_window", 604_800],
+  ] as const) {
     const w = rateLimit[key];
-    if (!isRecord(w)) return undefined;
-    return windowOf(toNum(w.used_percent), resetMs(w.resets_at ?? w.reset_at));
-  };
-  const fiveHour = read("primary_window");
-  const weekly = read("secondary_window");
+    if (!isRecord(w)) continue;
+    const window = windowOf(toNum(w.used_percent), resetMs(w.resets_at ?? w.reset_at));
+    if (!window) continue;
+    const seconds = toNum(w.limit_window_seconds) ?? defaultSeconds;
+    if (seconds === 18_000) fiveHour = window;
+    else if (seconds === 604_800) weekly = window;
+  }
   const plan = str(body.plan_type);
   return {
     ...(fiveHour && { fiveHour }),
