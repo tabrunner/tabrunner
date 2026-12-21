@@ -625,6 +625,7 @@
   },
   "history": {
     "title": "Chats",
+    "show": "Ver tus chats",
     "back": "Volver al chat",
     "loading": "Cargando chat…",
     "loadFailed": "No se pudo abrir este chat. Cierra y vuelve a abrir el panel para intentarlo de nuevo.",

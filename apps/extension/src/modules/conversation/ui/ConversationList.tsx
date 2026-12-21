@@ -21,6 +21,17 @@ function BackIcon() {
   );
 }
 
+/** Chats — a clock with a return arrow; opens the conversation list. */
+function HistoryIcon() {
+  return (
+    <Icon>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l4 2" />
+    </Icon>
+  );
+}
+
 export function ConversationToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   return (
@@ -29,9 +40,10 @@ export function ConversationToggle({ open, onToggle }: { open: boolean; onToggle
       size="sm"
       className="flex shrink-0 items-center gap-1 px-1.5"
       aria-expanded={open}
+      title={t(open ? "history.back" : "history.show")}
       onClick={onToggle}
     >
-      {open && <BackIcon />}
+      {open ? <BackIcon /> : <HistoryIcon />}
       {t(open ? "history.back" : "history.title")}
     </Button>
   );

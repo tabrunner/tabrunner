@@ -625,6 +625,7 @@
   },
   "history": {
     "title": "Conversas",
+    "show": "Ver suas conversas",
     "back": "Voltar à conversa",
     "loading": "Carregando conversa…",
     "loadFailed": "Não deu para abrir esta conversa. Feche e reabra o painel para tentar de novo.",

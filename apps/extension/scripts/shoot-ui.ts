@@ -325,7 +325,7 @@ for (const dark of [false, true]) {
     width: SIDEPANEL_WIDTH,
     // The history toggle by shape, not by label — the panel speaks whatever
     // language the shooting browser is set to.
-    prepare: (page) => page.click("button[aria-pressed]"),
+    prepare: (page) => page.click("button[aria-expanded]"),
   });
 }
 for (const kind of ["plan", "progress", "elicit"] as const) {
