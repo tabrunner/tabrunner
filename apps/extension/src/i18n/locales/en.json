@@ -936,7 +936,7 @@
     "confirmClick": "Click “{{target}}”",
     "confirmDecline": "Don't allow",
     "confirmAllow": "Allow once",
-    "confirmAllowSite": "Allow clicks and Enter on {{site}} for this task",
+    "confirmAllowSite": "Allow clicks, Enter and scripts on {{site}} for this task",
     "confirmStep": "Planned step: {{step}}",
     "confirmTitle": "Allow this action?",
     "approvalTitle": "Approve this plan?",

@@ -469,7 +469,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   let steeredSincePlan = false;
   let revising: PlanPayload | null = null;
   // Only clicks explicitly checked on a review card get a one-use grant.
-  // An empty set still means the user reviewed this run, so site grants no longer apply.
+  // A review clears earlier site grants; a fresh grant from a card covers the
+  // rest of the run, except deferred steps.
   let reviewedClicks: Set<string> | undefined;
   const publish = (plan: PlanPayload) => {
     callbacks.onPlan?.(plan);
@@ -625,6 +626,9 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           }
           revising = null;
           if (pending.needsApproval) {
+            // A review re-opens the question: a site grant from before must not
+            // silently cover the new plan. The user can grant it again on a card.
+            allowedSites.clear();
             reviewedClicks = new Set(
               plan.targets
                 ?.filter(
@@ -877,10 +881,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           // The first question protects an existing draft. Its answer cannot
           // authorize a different button if the page changed during that wait.
           asks[0].target = commit.target;
-        } else if (
-          !covered &&
-          (reviewedClicks || deferred || !commit.site || !allowedSites.has(commit.site))
-        ) {
+        } else if (!covered && (deferred || !commit.site || !allowedSites.has(commit.site))) {
           asks.push(commit);
         }
       } else if (deferred) {
@@ -943,7 +944,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       if (!base) return { type: "stop" };
       const deferred = base.deferred?.includes(base.current);
       for (const { action, site, target } of asks) {
-        const allowSite = !reviewedClicks && !deferred && site;
+        const allowSite = !deferred && site;
         const outcome = (await callbacks.onPlanApproval?.({
           ...base,
           reapproval: false,

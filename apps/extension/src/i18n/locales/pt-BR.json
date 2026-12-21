@@ -936,7 +936,7 @@
     "confirmClick": "Clicar em “{{target}}”",
     "confirmDecline": "Não permitir",
     "confirmAllow": "Permitir uma vez",
-    "confirmAllowSite": "Permitir cliques e a tecla Enter em {{site}} nesta tarefa",
+    "confirmAllowSite": "Permitir cliques, a tecla Enter e scripts em {{site}} nesta tarefa",
     "confirmStep": "Etapa do plano: {{step}}",
     "confirmTitle": "Permitir esta ação?",
     "approvalTitle": "Aprovar este plano?",

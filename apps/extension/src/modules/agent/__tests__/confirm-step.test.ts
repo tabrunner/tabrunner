@@ -29,10 +29,15 @@ function makeDriver(
       const site = host();
       return { name: label, paysByCard: false, host: site, origin: `https://${site}`, inForm };
     },
+    pageHost: async () => host(),
     holdsDraft: async () => draft,
     click: async () => {
       calls.push("click");
       return { x: 1, y: 2 };
+    },
+    evaluate: async () => {
+      calls.push("evaluate");
+      return null;
     },
   } as unknown as BrowserDriver;
 }
@@ -409,5 +414,103 @@ describe("allow on this site", () => {
     const hosts = ["dash.example.com", "other.example.org", "dash.example.com"];
     const { asks } = await buy({ approved: true, allowSite: true }, hosts);
     expect(asks.map((a) => a.site)).toEqual(["dash.example.com", "other.example.org"]);
+  });
+});
+
+describe("site grants on a reviewed consequential step", () => {
+  const steps = ["Open the form", "Resubmit the application"];
+  const proposal = call("plan", {
+    title: "Resubmit the application",
+    steps,
+    current: 1,
+    completed_steps: [0],
+    confirm_steps: [1],
+  });
+  const script = (intent: string): ToolCall => ({
+    id: `c-script-${intent}`,
+    name: "evaluate",
+    args: { expression: "document.title", commits: false, plan_step: 1, intent },
+  });
+  const click = call("click", { ref: "e1", commits: false, plan_step: 1 });
+
+  async function resubmit(
+    script: ToolCall[][],
+    answers: { approved: boolean; allowSite?: boolean }[],
+  ) {
+    const calls: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    await runAgentLoop({
+      owner: "panel",
+      task: "apply",
+      signal: new AbortController().signal,
+      mode: "own",
+      autoApprovePlan: true,
+      provider: scriptedProvider(script),
+      driver: makeDriver("Next", calls, false, () => "elevenlabs.io"),
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return answers.shift() ?? { approved: false };
+        },
+      },
+    });
+    return { calls, asks };
+  }
+
+  it("offers the site on a script card and covers later scripts and clicks there", async () => {
+    const { calls, asks } = await resubmit(
+      [[proposal], [script("read the terms")], [script("find the form")], [click]],
+      [{ approved: true }, { approved: true, allowSite: true }],
+    );
+    expect(asks).toHaveLength(2);
+    expect(asks[0]?.action).toBeUndefined();
+    expect(asks[1]).toMatchObject({
+      action: "Run a script on the page: read the terms",
+      site: "elevenlabs.io",
+    });
+    expect(calls).toEqual(["evaluate", "evaluate", "click"]);
+  });
+
+  it("offers the site on a click card after review and covers later clicks there", async () => {
+    const { calls, asks } = await resubmit(
+      [[proposal], [click], [click]],
+      [{ approved: true }, { approved: true, allowSite: true }],
+    );
+    expect(asks).toHaveLength(2);
+    expect(asks[1]).toMatchObject({
+      action: "Click “Next”",
+      actionOrigin: "https://elevenlabs.io",
+      site: "elevenlabs.io",
+    });
+    expect(calls).toEqual(["click", "click"]);
+  });
+
+  it("clears an earlier site grant when a new plan goes to review", async () => {
+    const calls: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const openPlan = call("plan", { steps, current: 0, confirm_steps: [] });
+    const buy = call("click", { ref: "e1", commits: true, plan_step: 0 });
+    const review = call("plan", { ...proposal.args, current: 1 });
+    const next = call("click", { ref: "e1", commits: false, plan_step: 1 });
+    await runAgentLoop({
+      owner: "panel",
+      task: "apply",
+      signal: new AbortController().signal,
+      mode: "own",
+      autoApprovePlan: true,
+      provider: scriptedProvider([[openPlan], [buy], [review], [next]]),
+      driver: makeDriver("Next", calls, false, () => "elevenlabs.io"),
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: true, allowSite: true };
+        },
+      },
+    });
+    expect(asks).toHaveLength(3);
+    expect(asks[0]?.site).toBe("elevenlabs.io");
+    expect(asks[1]?.action).toBeUndefined();
+    expect(asks[2]?.action).toBe("Click “Next”");
+    expect(calls).toEqual(["click", "click"]);
   });
 });

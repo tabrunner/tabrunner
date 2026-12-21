@@ -208,7 +208,7 @@ describe("the plan approval card", () => {
   it("only grants access for the task through the separate site button", async () => {
     const { approve } = await renderGate({ action: "Press Enter", site: "mail.example.com" });
     await click(button("Allow once"));
-    await click(button("Allow clicks and Enter on mail.example.com for this task"));
+    await click(button("Allow clicks, Enter and scripts on mail.example.com for this task"));
     expect(approve.mock.calls).toEqual([[], [true]]);
   });
 });

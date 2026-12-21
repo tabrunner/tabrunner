@@ -11,7 +11,7 @@ const log = createLogger("confirm-step");
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-/** What a card says, and the site it can be allowed on (clicks and Enter only). */
+/** What a card says, and the site it can be allowed on (clicks, Enter and scripts). */
 export interface ConfirmAsk {
   action: string;
   site?: string;
@@ -55,7 +55,7 @@ export async function sameTarget(
 /**
  * Whether this call must wait for the user's yes, and the line the card shows
  * for it. Called before the action runs, so it can only look: one page read for
- * a click, none for anything else, and never a model call.
+ * a click, one tab lookup for a script, and never a model call.
  *
  * Three independent reasons, any one is enough:
  * - the model said the action `commits` (its own word, the main signal);
@@ -65,8 +65,9 @@ export async function sameTarget(
  *   (self-reported annotations) or `schedule_task` (unattended future work).
  *
  * The label check can only add a card, never remove one the model asked for.
- * Only a click or Enter on a readable page carries a `site`: a remote tool or a
- * schedule has no page to scope an allowance to, so those always ask.
+ * A click or Enter on a readable page carries the site it targets, and a script
+ * carries the driven tab's host. A remote tool or a schedule has no page to
+ * scope an allowance to, so those always ask.
  */
 export async function confirmAction(
   call: ToolCall,
@@ -85,7 +86,12 @@ export async function confirmAction(
     return { action: i18n.t("plan.confirmSchedule", { task: text(args.task) }) };
   }
   if (name === "evaluate") {
-    return said ? { action: i18n.t("plan.confirmEvaluate") + (intent ? `: ${intent}` : "") } : null;
+    if (!said) return null;
+    const site = await driver.pageHost().catch(() => null);
+    return {
+      action: i18n.t("plan.confirmEvaluate") + (intent ? `: ${intent}` : ""),
+      ...(site ? { site } : {}),
+    };
   }
   if (name !== "click" && name !== "press_key") return null;
 
