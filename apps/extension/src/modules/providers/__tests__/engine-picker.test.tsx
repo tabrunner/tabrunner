@@ -77,13 +77,29 @@ function catalog(id: string): Response {
   return Response.json({ models: [{ slug: id, visibility: "list" }] });
 }
 
+/**
+ * ChatGPT's model list asks npm for the current Codex version before every
+ * catalog call. Answer that apart, so `catalogFetch` sees only the catalog
+ * calls, in order: models.test.ts does the same with stubChatGptFetch.
+ */
+function stubCatalogFetch(catalogFetch: typeof globalThis.fetch): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof globalThis.fetch>(async (input, init) =>
+      String(input).startsWith("https://registry.npmjs.org/")
+        ? Response.json({ version: "0.179.0" })
+        : catalogFetch(input, init),
+    ),
+  );
+}
+
 describe("account model picker", () => {
   it("offers one explicit retry after failure without a loop or an unverified model", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ error: "offline" }, { status: 503 }))
       .mockResolvedValueOnce(catalog("account-model"));
-    vi.stubGlobal("fetch", fetch);
+    stubCatalogFetch(fetch);
     await render({ ...provider("picker-failed"), model: "saved-unverified" });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("did not load");
     expect(container.textContent).not.toContain("is not listed");
@@ -105,7 +121,7 @@ describe("account model picker", () => {
       finish = resolve;
     });
     const fetch = vi.fn<typeof globalThis.fetch>().mockReturnValue(pending);
-    vi.stubGlobal("fetch", fetch);
+    stubCatalogFetch(fetch);
     await render(config);
     expect(fetch).not.toHaveBeenCalled();
     await act(async () => button("Refresh models").click());
@@ -120,7 +136,7 @@ describe("account model picker", () => {
   });
 
   it("distinguishes an authoritative empty list from failure and offers refresh", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ models: [] })));
+    stubCatalogFetch(vi.fn(async () => Response.json({ models: [] })));
     await render({ ...provider("picker-empty"), model: "saved-unverified" });
     expect(container.textContent).not.toContain("Choose a model from this list");
     expect(container.querySelector('[role="status"]')?.textContent).toContain("no usable models");
