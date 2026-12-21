@@ -233,7 +233,7 @@ async function seedLongThread() {
 }
 
 /** Reopen on a board-only run to exercise the same path as a second window. */
-async function seedRun(kind: "plan" | "progress" | "elicit") {
+async function seedRun(kind: "plan" | "progress" | "ask" | "elicit") {
   const page = await browser.newPage();
   await page.goto(`chrome-extension://${extId}/sidepanel.html`);
   await page.evaluate((kind) => {
@@ -247,8 +247,8 @@ async function seedRun(kind: "plan" | "progress" | "elicit") {
         "Attach the PDF: Check the vendor and billing month first.",
         "Send to finance@example.com: Include the $412.60 invoice.",
       ],
-      current: kind === "progress" ? 1 : 0,
-      completed: kind === "progress" ? [0] : [],
+      current: kind === "progress" ? 1 : kind === "ask" ? 2 : 0,
+      completed: kind === "progress" ? [0] : kind === "ask" ? [0, 1] : [],
       confirm: [2],
       deferred: [2],
       targets: [{ step: 2, origin: "https://mail.example.com", label: "Send" }],
@@ -274,6 +274,17 @@ async function seedRun(kind: "plan" | "progress" | "elicit") {
             awaiting: kind !== "progress",
             ...(kind === "plan" && {
               approval: { ...plan, requestId: "shots-review", reapproval: false },
+            }),
+            // The run reached an unchecked sensitive step and waits on its first action.
+            ...(kind === "ask" && {
+              approval: {
+                ...plan,
+                requestId: "shots-ask",
+                reapproval: false,
+                action: "Click Send",
+                actionOrigin: "https://mail.example.com",
+                site: "mail.example.com",
+              },
             }),
             ...(kind === "elicit" && {
               elicitation: {
@@ -328,7 +339,7 @@ for (const dark of [false, true]) {
     prepare: (page) => page.click("button[aria-expanded]"),
   });
 }
-for (const kind of ["plan", "progress", "elicit"] as const) {
+for (const kind of ["plan", "progress", "ask", "elicit"] as const) {
   await seedRun(kind);
   for (const dark of [false, true]) {
     const mode = dark ? "dark" : "light";
