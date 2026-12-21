@@ -93,7 +93,7 @@ export const esES: Locale = {
       },
       {
         title: "Tú decides cuándo confirmar",
-        body: "Por defecto, las búsquedas empiezan al momento. Si TabRunner tiene previsto enviar un correo, primero revisas el plan completo. Pide cambios o aprueba los pasos marcados. Si desmarcas un paso, TabRunner te pedirá permiso cuando llegue a él.",
+        body: "Por defecto, las búsquedas empiezan al momento. Si TabRunner tiene previsto enviar un correo, primero revisas el plan completo. Pide cambios o marca los pasos sensibles que puede hacer por su cuenta. Los pasos sensibles desmarcados piden confirmación una vez antes de empezar.",
       },
       {
         title: "MCP en ambas direcciones",
@@ -280,7 +280,7 @@ export const esES: Locale = {
       },
       confirm: {
         q: "¿Paga, envía o borra sin preguntar?",
-        a: "En el panel lateral apruebas los pasos marcados. Desmarca un paso para decidir en el momento. Si el botón solo dice «Enviar», TabRunner no puede comprobar el destinatario y te vuelve a preguntar. Si TabRunner detecta un pago u otra acción similar en una tarea que delegas por MCP, el cliente debe mostrarte la pregunta y esperar tu respuesta. En el control directo, el propio cliente debe pedirte permiso. La IA puede equivocarse sobre lo que hace un botón. Supervisa las tareas en las que te costaría corregir un error.",
+        a: "En el panel lateral, los pasos sensibles llevan una casilla. Marca un paso para que TabRunner lo haga sin volver a preguntarte en esa tarea; si lo dejas desmarcado, te pide permiso una vez antes de que empiece. Los demás pasos se ejecutan directamente, salvo que la acción en sí parezca un compromiso, como un botón «Enviar». TabRunner vuelve a preguntar si el plan cambia. Si TabRunner detecta un pago u otra acción similar en una tarea que delegas por MCP, el cliente debe mostrarte la pregunta y esperar tu respuesta. En el control directo, el propio cliente debe pedirte permiso. La IA puede equivocarse sobre lo que hace un botón. Supervisa las tareas en las que te costaría corregir un error.",
       },
       stop: {
         q: "¿Cómo detengo una ejecución?",

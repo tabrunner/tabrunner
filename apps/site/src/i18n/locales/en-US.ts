@@ -93,7 +93,7 @@ export const enUS = {
       },
       {
         title: "Choose when to confirm",
-        body: "By default, a search starts right away. If TabRunner plans to send an email, you review the whole plan first. Ask for changes or approve the checked steps. Uncheck a step and TabRunner will pause there for your approval.",
+        body: "By default, a search starts right away. If TabRunner plans to send an email, you review the whole plan first. Ask for changes or check the sensitive steps it can handle on its own. Unchecked sensitive steps ask once before they start.",
       },
       {
         title: "Two-way MCP",
@@ -280,7 +280,7 @@ export const enUS = {
       },
       confirm: {
         q: "Will it pay, send or delete without asking?",
-        a: "In the side panel, you approve the checked steps. Uncheck a step to decide later. If a button just says “Send”, TabRunner can't verify the recipient and asks again. If TabRunner detects a payment or similar action in a task you delegate through MCP, the client must show you the question and wait for your answer. In direct control, the client must ask you itself. The AI can misread a button. Watch any task where a mistake would be hard to undo.",
+        a: "In the side panel, sensitive steps carry a checkbox. Check a step to let TabRunner handle it without asking again for that task; leave it unchecked and TabRunner asks once before it starts. Other steps run directly unless the action itself looks like a commitment, like a “Send” button. TabRunner asks again if the plan changes. If TabRunner detects a payment or similar action in a task you delegate through MCP, the client must show you the question and wait for your answer. In direct control, the client must ask you itself. The AI can misread a button. Watch any task where a mistake would be hard to undo.",
       },
       stop: {
         q: "How do I stop a run?",

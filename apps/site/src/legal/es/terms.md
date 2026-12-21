@@ -39,9 +39,11 @@ esas relaciones ni vemos ese tráfico.
 
 TabRunner actúa en _tu_ navegador, con _tus_ sesiones iniciadas y tus permisos. Al aprobar un plan
 en el panel lateral, puedes autorizar un pago, el borrado de datos o el envío de un mensaje o
-formulario sin que se te vuelva a pedir permiso. Desmarca el paso si prefieres decidir en el
-momento. TabRunner puede no detectar el efecto de una acción. No hay garantía de que te pida
-permiso en todos los casos. Eres responsable de:
+formulario sin que se te vuelva a pedir permiso. Cuando un paso sensible queda desmarcado,
+TabRunner te pide permiso una vez antes de que empiece, y vuelve a preguntar si el plan cambia. Si
+activas la opción de omitir permisos en Configuración, las tareas del panel se ejecutan sin
+revisar el plan ni confirmar acciones. TabRunner puede no detectar el efecto de una acción. No hay
+garantía de que te pida permiso en todos los casos. Eres responsable de:
 
 - supervisar las ejecuciones, sobre todo en cuentas con las que se puede pagar, enviar o publicar;
 - lo que el agente hace con tus cuentas, y cumplir las condiciones de los sitios en los que lo pones

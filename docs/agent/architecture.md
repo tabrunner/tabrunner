@@ -231,47 +231,61 @@ steps. `current` says which step the agent is working on, not which ones succeed
 progress from the cursor. `PlanSteps.tsx` renders the same rows for review, the live footer
 and the folded history. `Title: instructions` opens in place. Consequences stay visible.
 
-The boxes start checked. The user can ask for changes to several steps in one message or
-uncheck a step to be asked before it runs. Sending changes returns `revision` inside the
-plan tool's result, closes the gate and cancels the rest of that batch. The replacement
-always needs a new decision. `reconcilePlan` keeps deferrals only on unchanged, unambiguous
-steps. It asks again if a deferral would disappear or a consequence changes, even when the
-model does not flag `deviates_from_approved`. A plain rejection stops the run. An action
-refusal instead keeps the tab, reports what was declined and lets the agent finish or ask
-for new instructions. It cannot try the action again.
+Sensitive steps (`confirm_steps`, or wording that reads as a commitment) carry the
+permission. A checked sensitive step is allowed upfront: every action in it runs without
+another question for this task. Unchecked sensitive steps are listed in `deferred` and ask
+once on their first tool call; allowing that ask removes the step from `deferred` for the
+rest of the run. Other steps run directly, and `confirmAction` still asks when the model's
+`commits` flag or the control's label reads as a commitment. The review card lists every
+step, gives only pending sensitive steps a checkbox, starts them unchecked, and offers
+Allow all or Ask before each step. Sending changes returns `revision` inside the plan
+tool's result, closes the gate and cancels the rest of that batch. The replacement always
+needs a new decision. `reconcilePlan` keeps deferrals only on unchanged, unambiguous steps
+and re-asks if a consequence changes, even when the model does not flag
+`deviates_from_approved`; every review resets sensitive pending steps to asking. A plain
+rejection stops the run. An action refusal keeps the tab, marks the step declined, reports
+it and lets the agent finish or ask for new instructions. It cannot try the action again.
 
-`needsApproval` and `answerNow` in `agent/loop.ts` use the same wait for both cards.
-`plan_step` ties a page operation to the active row while deferrals remain. A cursor jump
-cannot bypass an unanswered row. Jev cannot execute a batch across a pending confirmation.
-The first operation on a deferred step waits even if it is a read. A single-action card
-combines that pause with the actual confirmation when both apply. Remote MCP tools receive
-only their own arguments and still ask before dispatch, as does `schedule_task`.
+`needsApproval` and `answerNow` in `agent/loop.ts` use the same wait for plan review and an
+action ask. The live plan card shows an action ask on the current step, collapsed to that
+step by default, with Allow this step, Don't allow, a comment popover that declines with a
+note, and an overflow menu for a site grant or Allow all sensitive steps. `plan_step` ties
+a page operation to the active row while deferrals remain. A cursor jump cannot bypass an
+unanswered row. Jev cannot execute a batch across a pending confirmation. The first
+operation on a deferred step waits even if it is a read. Remote MCP tools receive only their
+own arguments and still ask before dispatch, as does `schedule_task`.
 
-`confirmAction` also checks the model's `commits` flag, the control on the page and card
-forms in either panel mode. A checked consequential click can run without a second question
-only once, when the exact site and specific button match the reviewed step. A generic
-button, a form or a different target needs confirmation at the point of action. The page's
-label is evidence, not a guarantee about what the site will do. The worker rechecks the
-target after a wait. Every action card with a known page (a click, Enter or an evaluate on
-the driven tab) offers a task-wide grant for that host: clicks, Enter and scripts. Reviewing
-a plan clears earlier grants, so a fresh grant has to come from a card after the review; a
-grant never covers a deferred step or another host. A draft on an adopted tab has its own
-check before the first page change. The SDK rechecks the policy for the same operation after
-a decision, so the answer must stay bound to that operation until dispatch.
+The live plan's checkboxes send `set_steps_allowed` for a panel run: allowed steps leave
+`deferred`, unchecked steps go back in and ask when reached, and the loop republishes the
+plan. `onApprovedPlanChange` records the decided pauses in conversation metadata so a
+continuation keeps them. `bypassPermissions` in Settings → Behavior skips plan review and
+page-action asks for panel runs; remote MCP tools, `schedule_task` and the unsent-draft
+warning still ask, and bridge and scheduled runs ignore it.
+
+`confirmAction` checks the model's `commits` flag, the control on the page and card forms in
+either panel mode. A sensitive step allowed upfront is the one exception: the step is the
+permission. Every action ask with a known page (a click, Enter or an evaluate on the driven
+tab) offers a task-wide grant for that host in its menu: clicks, Enter and scripts.
+Reviewing a plan clears earlier grants, so a fresh grant has to come from an ask after the
+review; a grant never covers a deferred step or another host. A draft on an adopted tab has
+its own check before the first page change. The worker rechecks the target after a wait.
+The SDK rechecks the policy for the same operation after a decision, so the answer must
+stay bound to that operation until dispatch.
 
 `start-run.ts` parks the request on the run board before broadcasting `plan_approval`.
-`answerPlanApproval` accepts only a live panel or scheduled run and the exact request ID, once.
-`plan_answered` goes to all panels and the transcript writer. The pending card survives a
+`answerPlanApproval` accepts only a live panel or scheduled run and the exact request ID,
+once. `setStepsAllowed` accepts only a live panel run with a permission control.
+`plan_answered` goes to all panels and the transcript writer. The pending ask survives a
 panel close via the board and `query_run`; a window's unsent edits stay in session storage
 under that question. Closing the panel grants nothing. While waiting, `markRunningAwaiting`
 and `waitAgentIndicator` show a still question mark and `tabrunner-plan` notifies an absent
 user. A continuation gets the full `standingPlan` in `buildTaskMessage` and outstanding
-pauses from conversation metadata, never a permit to repeat a click. A scheduled run skips
-plan review (its creation was approved) but parks on every action card the same way, with
-the board as its only channel to the panel: it broadcasts no events, so the panel arms the
-card from `running.approval` and retires it when the board clears. `schedule_task` from a
-scheduled run is the one exception, since it can only re-time its own schedule. The bridge
-skips panel review and relays action questions to its client.
+pauses from conversation metadata. A scheduled run skips plan review (its creation was
+approved) but parks on every action ask the same way, with the board as its only channel to
+the panel: it broadcasts no events, so the panel arms the ask from `running.approval` and
+retires it when the board clears. `schedule_task` from a scheduled run is the one exception,
+since it can only re-time its own schedule. The bridge skips panel review and relays action
+questions to its client.
 
 ### `browser/` — page control and visibility
 

@@ -38,7 +38,7 @@ namespaced `local:tabrunner:*`):
   instructions), whether written by hand, distilled from a chat, or imported.
 - **Connections**: the Jev key, and the address and any auth headers of each remote MCP server
   and webhook you add.
-- **Preferences**: your theme, language and whether you want to review every plan in the side panel.
+- **Preferences**: your theme, language, whether you want to review every plan in the side panel and whether bypass permissions is on.
 
 ## 2. What TabRunner processes, and where it goes
 
@@ -180,11 +180,17 @@ does not use featury.
   sending a message, paying a bill or deleting a file. In that case, it waits for you to review
   the whole plan. To review every plan, go to Settings → Behavior and turn off the option to
   start without review.
-- **Your approval.** All steps start checked. Approving the plan authorizes the checked steps
-  for this task. Uncheck a step to have TabRunner ask when it gets there. Check the site and
-  button name before approving a click. If the action matches what you approved, TabRunner
-  can click once without asking again. It asks if it spots a different recipient, an unexpected
-  payment or a similar change, or if it can't verify the match. The AI can misread a button.
+- **Your approval.** Sensitive steps carry a checkbox. Check a step to let TabRunner do it
+  without asking again for that task; leave it unchecked and TabRunner asks once before the
+  step starts. Other steps run directly unless the action itself looks like a commitment. Check
+  the site and button name before allowing a step. TabRunner asks again if the plan changes a
+  consequence or target, or if it spots an unexpected payment. Remote MCP tools and creating a
+  schedule still ask separately. The AI can misread a button, so TabRunner may miss what an
+  action will do.
+- **Bypass permissions.** Settings → Behavior has an option to skip plan review and action
+  confirmations for panel tasks. TabRunner still asks before remote MCP tools, before creating
+  a schedule and before changing a page with text you haven't sent. Scheduled runs still stop
+  before consequential actions.
 - **Scheduled tasks.** The panel asks for separate confirmation before creating a schedule.
   Scheduled tasks run without another plan review. Before a scheduled task pays, sends, deletes
   or submits anything, or calls a remote MCP tool, it stops and waits for your OK.

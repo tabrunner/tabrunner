@@ -40,7 +40,7 @@ proveedor que hayas configurado y los sitios en los que la pongas a trabajar.
   descripción, sitios, instrucciones), ya estén escritas a mano, extraídas de un chat o importadas.
 - **Conexiones**: la clave de Jev y, de cada servidor MCP remoto y cada webhook que añadas, la
   dirección y los encabezados de autenticación que guardes.
-- **Preferencias**: el tema, el idioma y si quieres revisar todos los planes en el panel lateral.
+- **Preferencias**: el tema, el idioma, si quieres revisar todos los planes en el panel lateral y si la opción de omitir permisos está activada.
 
 ## 2. Qué procesa TabRunner y adónde van los datos
 
@@ -191,13 +191,19 @@ no usa featury.
   como enviar un mensaje, pagar una factura o borrar un archivo, espera a que revises el plan
   completo antes de empezar. Para revisar todos los planes, ve a Configuración → Comportamiento
   y desactiva la opción de empezar sin revisión.
-- **Tu aprobación.** Al principio, todos los pasos están marcados. Al aprobar el plan, autorizas
-  los pasos marcados solo para esa tarea. Desmarca un paso para que TabRunner te pida permiso
-  cuando llegue a él. Comprueba el sitio y el nombre del botón antes de aprobar un clic. Si la
-  acción coincide con lo que aprobaste, TabRunner puede pulsar el botón una vez sin volver a
-  preguntar. Si detecta un cambio de destinatario, un pago imprevisto u otro cambio similar, o
-  no puede comprobar que la acción coincide, te pide permiso. La IA puede equivocarse sobre lo
-  que hace un botón.
+- **Tu aprobación.** Los pasos sensibles llevan una casilla. Marca un paso para que TabRunner
+  lo haga sin volver a preguntarte en esa tarea; si lo dejas desmarcado, te pide permiso una
+  vez antes de que empiece el paso. Los demás pasos se ejecutan directamente, salvo que la
+  acción en sí parezca un compromiso. Comprueba el sitio y el nombre del botón antes de
+  permitir un paso. TabRunner vuelve a preguntar si el plan cambia una consecuencia o un
+  destino, o si detecta un pago imprevisto. Las herramientas de MCP remotas y la creación de
+  una programación siguen pidiendo permiso aparte. La IA puede equivocarse sobre lo que hace
+  un botón, así que TabRunner puede no detectar el efecto de una acción.
+- **Omitir permisos.** En Configuración → Comportamiento puedes saltarte la revisión del plan
+  y las confirmaciones de acción en las tareas del panel. TabRunner sigue preguntando antes de
+  herramientas de MCP remotas, antes de crear una programación y antes de cambiar una página
+  con texto que aún no has enviado. Las tareas programadas siguen deteniéndose antes de las
+  acciones con consecuencias.
 - **Tareas programadas.** El panel te pide permiso por separado antes de programar una tarea.
   Las tareas programadas se ejecutan sin que tengas que volver a revisar el plan. Antes de pagar,
   enviar, borrar o confirmar algo en tu nombre, o de usar una herramienta MCP remota, la tarea se

@@ -39,7 +39,7 @@ navegador, o provedor que você configurou e os sites em que você a coloca para
   sites, instruções), sejam elas escritas à mão, geradas a partir de uma conversa ou importadas.
 - **Conexões**: a chave do Jev e, de cada servidor MCP remoto e cada webhook que você adicionar, o
   endereço e os cabeçalhos de autenticação que você salvar.
-- **Preferências**: o tema, o idioma e a escolha de revisar ou não todos os planos no painel lateral.
+- **Preferências**: o tema, o idioma, a escolha de revisar ou não todos os planos no painel lateral e se a opção de ignorar permissões está ativada.
 
 ## 2. O que o TabRunner processa e para onde isso vai
 
@@ -190,13 +190,19 @@ ao abrir, e ele recebe o que você busca ou comenta na ajuda. A extensão não u
   enviar uma mensagem, pagar uma conta ou excluir um arquivo, ele espera você revisar o plano
   inteiro antes de começar. Para revisar todos os planos, vá a Configurações → Comportamento e
   desative a opção de começar sem revisão.
-- **Sua aprovação.** Todas as etapas vêm marcadas. Ao aprovar o plano, você autoriza as etapas
-  marcadas só para essa tarefa. Desmarque uma etapa para o TabRunner pedir sua confirmação
-  quando chegar a ela. Confira o site e o nome do botão antes de aprovar um clique. Se a ação
-  corresponder ao que você aprovou, o TabRunner pode clicar uma vez sem perguntar de novo.
-  Ele pede confirmação se notar um destinatário diferente, um pagamento imprevisto ou outra
-  mudança desse tipo. Também pergunta se não conseguir verificar se a ação é a mesma.
-  A IA pode se enganar sobre o que um botão faz.
+- **Sua aprovação.** As etapas sensíveis têm uma caixa de seleção. Marque uma etapa para o
+  TabRunner fazê-la sem perguntar de novo nessa tarefa; se deixar desmarcada, ele pergunta
+  uma vez antes de a etapa começar. As outras etapas rodam direto, a menos que a ação em si
+  pareça um compromisso. Confira o site e o nome do botão antes de permitir uma etapa. O
+  TabRunner pergunta de novo se o plano mudar uma consequência ou um destino, ou se notar um
+  pagamento imprevisto. Ferramentas de MCP remotas e a criação de um agendamento continuam
+  pedindo confirmação à parte. A IA pode se enganar sobre o que um botão faz, então o
+  TabRunner pode deixar passar o efeito de uma ação.
+- **Ignorar permissões.** Em Configurações → Comportamento, você pode pular a revisão do plano
+  e as confirmações de ação nas tarefas do painel. O TabRunner ainda pergunta antes de
+  ferramentas de MCP remotas, antes de criar um agendamento e antes de mudar uma página com
+  texto que você ainda não enviou. As tarefas agendadas continuam parando antes de ações
+  consequentes.
 - **Tarefas agendadas.** O painel pede uma confirmação à parte antes de criar um agendamento.
   As tarefas agendadas rodam sem nova revisão do plano. Antes de pagar, enviar, apagar ou
   finalizar algo em seu nome, ou de usar uma ferramenta MCP remota, a tarefa para e espera o

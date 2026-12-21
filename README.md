@@ -36,10 +36,13 @@ goes straight from the extension to your provider.
   sending an email or paying a bill, it shows the whole plan in the side panel for approval
   before starting. You can ask for several changes in one message. To review every plan, go to
   Settings → Behavior and turn off the option to start without review.
-- **Choose when to confirm**: approving the plan authorizes the checked steps for this task.
-  Uncheck a step to keep it in the plan but have TabRunner ask before doing it. It also asks if
-  it spots a new payment, a different recipient or a click it can't match to your approval.
-  The AI can misread a button. Watch any task where a mistake would be hard to undo.
+- **Choose when to confirm**: sensitive steps carry a checkbox. Check a step to let TabRunner do
+  it without asking again for that task; leave it unchecked and TabRunner asks once before it
+  starts. Other steps run directly unless the action itself looks like a commitment. It asks
+  again if the plan changes. The AI can misread a button, so watch any task where a mistake
+  would be hard to undo. Settings → Behavior can also bypass plan review and action
+  confirmations for panel tasks; remote MCP tools, new schedules and unsent-text warnings still
+  ask.
 - **Stop at any time**: press Esc or Stop. TabRunner also limits the number of steps, detects
   cut-off replies and retries temporary provider errors with a longer wait each time.
 - **Live run status**: current action, elapsed time, and token spend while the agent works,
