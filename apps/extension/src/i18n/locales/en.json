@@ -145,7 +145,7 @@
       }
     },
     "bypassPermissions": "Bypass permissions",
-    "bypassPermissionsHint": "Run panel tasks without plan review or action confirmations. TabRunner still asks before remote MCP tools, creating a schedule and pages with text you haven't sent."
+    "bypassPermissionsHint": "Panel tasks start without a plan review and act without asking, even to send or pay. TabRunner still asks before it uses an MCP server's tool, creates a schedule or acts on a page with text you haven't sent."
   },
   "instructions": {
     "title": "Instructions",

@@ -145,7 +145,7 @@
       }
     },
     "bypassPermissions": "Omitir permisos",
-    "bypassPermissionsHint": "Ejecuta tareas del panel sin revisar el plan ni confirmar acciones. TabRunner sigue preguntando antes de herramientas de MCP remotas, al crear una programación y en páginas con texto que aún no has enviado."
+    "bypassPermissionsHint": "Las tareas del panel empiezan sin revisar el plan y actúan sin preguntar, incluso para enviar o pagar. TabRunner sigue preguntando antes de usar una herramienta de un servidor MCP, crear una programación o actuar en una página con texto que aún no has enviado."
   },
   "instructions": {
     "title": "Instrucciones",
