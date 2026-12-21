@@ -10,6 +10,7 @@ import {
   listActiveRuns,
   MAX_ACTIVE_RUNS,
   releaseRun,
+  setStepsAllowed,
 } from "../active-runs";
 import type { RunOwner } from "../active-runs";
 
@@ -198,6 +199,30 @@ describe("run-scoped answers", () => {
     expect(answerPlanApproval({ ...reply, runId: panel.id })).toBe(false);
     expect(answerPlanApproval({ ...reply, runId: bridge.id })).toBe(false);
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("routes live step permissions only to a panel run with a control", () => {
+    const panel = claim("panel-chat", "panel", "panel");
+    const bridge = claim("bridge-chat", "bridge", "client");
+    const schedule = claim("schedule-chat", "schedule", "schedule");
+    const update = vi.fn(() => true);
+    panel.setStepsAllowed = update;
+    bridge.setStepsAllowed = update;
+    schedule.setStepsAllowed = update;
+    expect(setStepsAllowed(panel.id, [1, 1, 2], true)).toBe(true);
+    expect(update).toHaveBeenCalledExactlyOnceWith([1, 2], true);
+    expect(setStepsAllowed(bridge.id, [1], true)).toBe(false);
+    expect(setStepsAllowed(schedule.id, [1], true)).toBe(false);
+    expect(setStepsAllowed("missing", [1], true)).toBe(false);
+    for (const steps of [[], [-1], [0.5], ["1"], "1"]) {
+      expect(setStepsAllowed(panel.id, steps, true)).toBe(false);
+    }
+    expect(setStepsAllowed(panel.id, [1], "true")).toBe(false);
+    expect(update).toHaveBeenCalledTimes(1);
+    panel.controller.abort();
+    expect(setStepsAllowed(panel.id, [1], true)).toBe(false);
+    panel.setStepsAllowed = undefined;
+    expect(setStepsAllowed(panel.id, [1], true)).toBe(false);
   });
 
   it("requires the run and request IDs to match an elicitation", () => {

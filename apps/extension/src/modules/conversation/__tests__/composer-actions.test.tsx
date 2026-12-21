@@ -587,3 +587,59 @@ describe("the finished band's go-to-tab action", () => {
     await unmount(h);
   });
 });
+
+describe("live plan permissions", () => {
+  it("updates the plan at once and sends the worker the new step permissions", async () => {
+    const postMessage = vi.fn<(cmd: Command) => void>();
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      windows: { getCurrent: async () => ({ id: 1 }) },
+      runtime: {
+        ...chrome.runtime,
+        connect: () => ({
+          postMessage,
+          disconnect() {},
+          onMessage: { addListener() {} },
+          onDisconnect: { addListener() {} },
+        }),
+      },
+    });
+    const started = Date.now();
+    useConversationStore.setState({
+      activeId: "perm-chat",
+      activeRunId: "run-perm",
+      status: "running",
+      runStartedAt: started,
+      planMsgId: "p1",
+      messages: [
+        {
+          id: "p1",
+          role: "plan",
+          content: "",
+          steps: ["Open the form", "Send the invoice"],
+          current: 0,
+          completed: [],
+          confirm: [1],
+          deferred: [1],
+          timestamp: started + 1,
+        },
+      ],
+    });
+    useConversationStore.getState().setStepsAllowed([1], true);
+    expect(useConversationStore.getState().messages[0]?.deferred).toBeUndefined();
+    expect(postMessage).toHaveBeenCalledWith({
+      type: "set_steps_allowed",
+      runId: "run-perm",
+      steps: [1],
+      allowed: true,
+    });
+    useConversationStore.getState().setStepsAllowed([1], false);
+    expect(useConversationStore.getState().messages[0]?.deferred).toEqual([1]);
+    expect(postMessage).toHaveBeenLastCalledWith({
+      type: "set_steps_allowed",
+      runId: "run-perm",
+      steps: [1],
+      allowed: false,
+    });
+  });
+});

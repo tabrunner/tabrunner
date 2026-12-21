@@ -17,31 +17,7 @@ const STEPS = ["Open the inbox", "Find the invoice", "File it in the report"];
 let container: HTMLElement;
 let root: Root;
 
-async function renderGate(overrides: Partial<PendingPlanApproval> = {}) {
-  const planApproval: PendingPlanApproval = {
-    requestId: "review-1",
-    steps: STEPS,
-    current: 0,
-    completed: [],
-    reapproval: false,
-    ...overrides,
-  };
-  const approve = vi.fn();
-  const revise = vi.fn();
-  const reject = vi.fn();
-  const started = Date.now();
-  useConversationStore.setState({
-    messages: [
-      { id: "u1", role: "user", content: "file my invoice", timestamp: started },
-      { id: "p1", role: "plan", content: "", ...planApproval, timestamp: started + 1 },
-    ],
-    status: "running",
-    runStartedAt: started,
-    planApproval,
-    approvePlan: approve,
-    revisePlan: revise,
-    rejectPlan: reject,
-  });
+async function mount() {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -54,7 +30,54 @@ async function renderGate(overrides: Partial<PendingPlanApproval> = {}) {
       </>,
     ),
   );
-  return { rows: [...container.querySelectorAll("ol li")], approve, reject, revise };
+}
+
+async function renderGate(overrides: Partial<PendingPlanApproval> = {}) {
+  const planApproval: PendingPlanApproval = {
+    requestId: "review-1",
+    steps: STEPS,
+    current: 0,
+    completed: [],
+    reapproval: false,
+    ...overrides,
+  };
+  const approve = vi.fn();
+  const revise = vi.fn();
+  const reject = vi.fn();
+  const setStepsAllowed = vi.fn();
+  const started = Date.now();
+  const planMsg = {
+    id: "p1",
+    role: "plan" as const,
+    content: "",
+    ...(planApproval.title ? { title: planApproval.title } : {}),
+    steps: planApproval.steps,
+    current: planApproval.current,
+    ...(planApproval.completed ? { completed: planApproval.completed } : {}),
+    ...(planApproval.confirm ? { confirm: planApproval.confirm } : {}),
+    ...(planApproval.targets ? { targets: planApproval.targets } : {}),
+    ...(planApproval.deferred ? { deferred: planApproval.deferred } : {}),
+    timestamp: started + 1,
+  };
+  useConversationStore.setState({
+    messages: [{ id: "u1", role: "user", content: "file my invoice", timestamp: started }, planMsg],
+    status: "running",
+    runStartedAt: started,
+    planMsgId: "p1",
+    planApproval,
+    approvePlan: approve,
+    revisePlan: revise,
+    rejectPlan: reject,
+    setStepsAllowed,
+  });
+  await mount();
+  return {
+    rows: [...container.querySelectorAll("ol li")],
+    approve,
+    reject,
+    revise,
+    setStepsAllowed,
+  };
 }
 
 afterEach(async () => {
@@ -70,21 +93,91 @@ const click = (el: HTMLElement | null | undefined) =>
     if (!el) throw new Error("Missing control");
     el.click();
   });
+const togglePlan = async () =>
+  act(async () => {
+    container.querySelector<HTMLElement>("[data-plan] summary")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+function renderActionAsk(overrides: Partial<PendingPlanApproval> = {}) {
+  return renderGate({
+    title: "Resubmit the application",
+    steps: ["Open the form", "Run the script", "Send the form"],
+    current: 1,
+    completed: [0],
+    confirm: [1, 2],
+    deferred: [1, 2],
+    action: "Run a script on the page: read the terms",
+    actionOrigin: "https://elevenlabs.io",
+    site: "elevenlabs.io",
+    ...overrides,
+  });
+}
 
 describe("the plan approval card", () => {
-  it("shows one list with every step selected but none completed on the first ask", async () => {
+  it("shows a checkbox only on sensitive steps, unchecked by default", async () => {
+    const { rows } = await renderGate({
+      steps: ["Find the invoice", "Attach the PDF", "Send the invoice"],
+      confirm: [2],
+      deferred: [2],
+    });
+    expect(rows).toHaveLength(3);
+    const boxes = container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).not.toContain("Completed");
+    expect(container.textContent).toContain(
+      "Sensitive steps ask before they run. Check one to allow it upfront.",
+    );
+    expect(container.textContent).toContain("1 step will ask before it runs");
+    expect(button("Allow all")).toBeDefined();
+    expect(button("Start")).toBeDefined();
+  });
+
+  it("starts a plan with no sensitive steps without checkboxes", async () => {
     const { rows, approve } = await renderGate();
     expect(rows).toHaveLength(3);
-    expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3);
+    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+    expect(container.textContent).not.toContain("Sensitive steps ask");
+    expect(container.textContent).not.toContain("All sensitive steps allowed");
     expect(container.textContent).not.toContain("Completed");
-    expect(container.querySelector('[aria-current="step"]')).toBeNull();
-    expect(container.textContent).not.toContain("new");
-    expect(container.textContent).toContain("3 checked · 0 to confirm");
-    expect(approve).not.toHaveBeenCalled();
+    expect(button("Start")).toBeDefined();
+    await click(button("Start"));
+    expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles sensitive steps individually and with Allow all", async () => {
+    const { rows, approve } = await renderGate({
+      steps: ["Find the invoice", "Send the invoice", "Delete the draft"],
+      confirm: [1, 2],
+      deferred: [1, 2],
+    });
+    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+    expect(container.textContent).toContain("2 steps will ask before they run");
+    await click(rows[1]?.querySelector('[role="checkbox"]'));
+    expect(useConversationStore.getState().planApproval?.deferred).toEqual([2]);
+    expect(container.textContent).toContain("1 step will ask before it runs");
+    await click(button("Allow all"));
+    expect(useConversationStore.getState().planApproval?.deferred).toEqual([]);
+    expect(container.textContent).toContain("All sensitive steps allowed");
+    expect(button("Ask before each step")).toBeDefined();
+    await click(button("Ask before each step"));
+    expect(useConversationStore.getState().planApproval?.deferred).toEqual([1, 2]);
+    await click(button("Allow all"));
+    expect(button("Approve and start")).toBeDefined();
+    await click(button("Approve and start"));
+    expect(approve).toHaveBeenCalledTimes(1);
   });
 
   it("marks only verified steps and offers choices for the rest", async () => {
-    const { rows } = await renderGate({ current: 2, completed: [0, 1], reapproval: true });
+    const { rows } = await renderGate({
+      steps: ["Open the inbox", "Find the invoice", "Send the invoice"],
+      current: 2,
+      completed: [0, 1],
+      confirm: [2],
+      deferred: [2],
+      reapproval: true,
+    });
     expect(rows[0]?.textContent).toContain("Completed");
     expect(rows[1]?.textContent).toContain("Completed");
     expect(rows[2]?.textContent).not.toContain("Completed");
@@ -129,11 +222,11 @@ describe("the plan approval card", () => {
         "Send the invoice: $42 to finance@example.com",
       ],
       confirm: [2],
+      deferred: [2],
       targets: [{ step: 2, label: "Send now", origin: "https://mail.example.com" }],
     });
     expect(container.textContent).toContain("Send the March invoice");
     expect(rows[2]?.querySelector("details")).toBeNull();
-    expect(container.textContent).not.toContain("Choosing the next step");
     for (const text of [
       "$42 to finance@example.com",
       "Click “Send now”",
@@ -143,42 +236,25 @@ describe("the plan approval card", () => {
     }
     await click(rows[0]?.querySelector("summary"));
     expect(rows[0]?.querySelector("details")?.open).toBe(true);
-    expect(container.textContent).toContain("3 checked · 0 to confirm");
-    await click(rows[2]?.querySelector('[role="checkbox"]'));
-    expect(useConversationStore.getState().planApproval?.deferred).toEqual([2]);
     expect(rows[2]?.textContent).toContain("Ask before this step");
-    expect(container.textContent).toContain("2 checked · 1 to confirm");
-    await click(button("Uncheck all"));
-    expect(useConversationStore.getState().planApproval?.deferred).toEqual([0, 1, 2]);
-    expect(container.textContent).toContain("0 checked · 3 to confirm");
-    expect(button("Approve and start")).toBeUndefined();
-    expect(approve).not.toHaveBeenCalled();
-    await click(button("Start"));
-    expect(approve).toHaveBeenCalledTimes(1);
-    await click(button("Check all"));
+    expect(button("Start")).toBeDefined();
+    await click(rows[2]?.querySelector('[role="checkbox"]'));
     expect(useConversationStore.getState().planApproval?.deferred).toEqual([]);
+    expect(rows[2]?.textContent).not.toContain("Ask before this step");
     expect(button("Approve and start")).toBeDefined();
+    expect(approve).not.toHaveBeenCalled();
   });
 
-  it("collects menu changes in the editable composer and sends them together instead of approving", async () => {
-    const { rows, approve, revise } = await renderGate();
+  it("sends typed changes together instead of approving", async () => {
+    const { approve, revise } = await renderGate();
+    expect(container.querySelector('[aria-haspopup="menu"]')).toBeNull();
     await act(async () => useConversationStore.getState().setDraft("Keep the receipt."));
-    const choose = async (index: number, action: string) => {
-      await click(rows[index]?.querySelector('[aria-haspopup="menu"]'));
-      const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-      await click(items.find((item) => item.textContent === action));
-    };
-    await choose(0, "Change");
     const area = container.querySelector("textarea")!;
-    expect(area.value).toBe("Keep the receipt.\nChange step 1: ");
-    await vi.waitFor(() => expect(document.activeElement).toBe(area));
-    expect(area.selectionStart).toBe(area.value.length);
-    await act(async () => useConversationStore.getState().setDraft(`${area.value}use April.`));
-    await choose(2, "Remove");
-    const note = "Keep the receipt.\nChange step 1: use April.\nRemove step 3.";
-    expect(area.value).toBe(note);
-    expect(button("Approve and start")).toBeUndefined();
-    expect(revise).not.toHaveBeenCalled();
+    expect(area.value).toBe("Keep the receipt.");
+    expect(button("Start")).toBeUndefined();
+    expect(button("Send changes")).toBeDefined();
+    const note = "Keep the receipt.\nChange step 1: use April.";
+    await act(async () => useConversationStore.getState().setDraft(note));
     await click(button("Send changes"));
     expect(revise).toHaveBeenCalledExactlyOnceWith(note);
     expect(approve).not.toHaveBeenCalled();
@@ -187,28 +263,122 @@ describe("the plan approval card", () => {
     expect(area.value).toBe(note);
     await click(button("Discard changes"));
     expect(area.value).toBe("");
-    expect(button("Approve and start")).toBeDefined();
+    expect(button("Start")).toBeDefined();
     expect(approve).not.toHaveBeenCalled();
   });
+});
 
-  it("shows the actual origin without turning it into a site permission", async () => {
-    const { reject } = await renderGate({
-      steps: ["Send to finance@example.com"],
-      action: "Click “Send”",
-      actionOrigin: "https://mail.example.com",
-    });
-    expect(container.textContent).toContain("https://mail.example.com");
-    expect(container.textContent).toContain("Send to finance@example.com");
-    expect(container.textContent).not.toContain("Allow clicks");
-    expect(button("Send now")).toBeDefined();
-    await click(button("Don't send"));
+describe("an action ask on the live plan card", () => {
+  it("shows the ask on the current step and keeps the card collapsed to it", async () => {
+    const { rows, approve } = await renderActionAsk();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain("Run the script");
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "Run the script",
+    );
+    expect(container.textContent).toContain("Run a script on the page: read the terms");
+    expect(container.textContent).toContain("https://elevenlabs.io");
+    expect(container.textContent).not.toContain("Open the form");
+    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+    expect(container.querySelector('[aria-label="Add a note"]')).toBeDefined();
+    await click(button("Allow this step"));
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve.mock.calls[0]).toEqual([]);
+  });
+
+  it("declines the current step without ending the run", async () => {
+    const { reject } = await renderActionAsk();
+    await click(button("Don't allow"));
     expect(reject).toHaveBeenCalledTimes(1);
   });
 
-  it("only grants access for the task through the separate site button", async () => {
-    const { approve } = await renderGate({ action: "Press Enter", site: "mail.example.com" });
-    await click(button("Allow once"));
-    await click(button("Allow clicks, Enter and scripts on mail.example.com for this task"));
-    expect(approve.mock.calls).toEqual([[], [true]]);
+  it("expands to let the user pre-approve another sensitive step", async () => {
+    const { rows, setStepsAllowed } = await renderActionAsk();
+    await togglePlan();
+    const all = [...container.querySelectorAll("ol li")];
+    expect(all).toHaveLength(3);
+    const other = all[2]!;
+    expect(other.textContent).toContain("Send the form");
+    await click(other.querySelector('[role="checkbox"]'));
+    expect(setStepsAllowed).toHaveBeenCalledExactlyOnceWith([2], true);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("grants the site for the task from the overflow menu", async () => {
+    const { approve } = await renderActionAsk();
+    const trigger = container.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    await click(trigger);
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Allow clicks, Enter and scripts on elevenlabs.io for this task",
+      "Allow all sensitive steps",
+    ]);
+    await click(items[0]);
+    expect(approve).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("allows the current step and every remaining sensitive step from the menu", async () => {
+    const { approve, setStepsAllowed } = await renderActionAsk();
+    const trigger = container.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    await click(trigger);
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    await click(items.find((item) => item.textContent === "Allow all sensitive steps"));
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve.mock.calls[0]).toEqual([]);
+    expect(setStepsAllowed).toHaveBeenCalledExactlyOnceWith([2], true);
+  });
+
+  it("declines with a note typed in the comment popover", async () => {
+    const { revise } = await renderActionAsk();
+    await click(container.querySelector<HTMLElement>('[aria-label="Add a note"]'));
+    const area = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Add a note"]');
+    if (!area) throw new Error("Missing note field");
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!;
+      setValue.call(area, "click the next button instead");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const send = [...document.querySelectorAll("button")].find((b) => b.textContent === "Send");
+    await click(send);
+    expect(revise).toHaveBeenCalledExactlyOnceWith("click the next button instead");
+  });
+});
+
+describe("live plan checkboxes", () => {
+  it("lets the user allow a sensitive step before it starts", async () => {
+    const started = Date.now();
+    const setStepsAllowed = vi.fn();
+    useConversationStore.setState({
+      messages: [
+        { id: "u1", role: "user", content: "send it", timestamp: started },
+        {
+          id: "p1",
+          role: "plan",
+          content: "",
+          title: "Send the invoice",
+          steps: ["Open the form", "Send the invoice"],
+          current: 0,
+          completed: [],
+          confirm: [1],
+          deferred: [1],
+          timestamp: started + 1,
+        },
+      ],
+      status: "running",
+      runStartedAt: started,
+      planMsgId: "p1",
+      setStepsAllowed,
+    });
+    await mount();
+    const boxes = container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.getAttribute("aria-label")).toBe("Allow step 2: Send the invoice");
+    expect(boxes[0]?.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("Next confirmation");
+    await click(boxes[0]);
+    expect(setStepsAllowed).toHaveBeenCalledExactlyOnceWith([1], true);
   });
 });
