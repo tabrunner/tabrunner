@@ -48,7 +48,6 @@ import {
   flushConversationWrites,
   getRunMessages,
   type LastTab,
-  type ThreadTabs,
 } from "@/modules/conversation/conversations";
 import type { Message } from "@/modules/conversation/types";
 import { hostnameOf } from "@/lib/format";
@@ -73,7 +72,6 @@ import {
   markRunningRecording,
   markRunningTab,
 } from "./run-queue";
-import type { RunGroup } from "./tools";
 
 const log = createLogger("bg");
 
@@ -251,8 +249,9 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
   // the board settle) — the receipt paints only after the release has pulled
   // the working pill, and only if no queued run took the slot.
   let ambientSettle: { outcome: SettleOutcome; tabId: number } | null = null;
-  // How the run's tab group is retitled when it lets go — ✓, ? or ✗. Outer
-  // scope because the emit wrapper below reads it to word run_finished.
+  // Whether the run failed — the ambient receipt and the run_finished hook
+  // both word their ending from it. Outer scope because the emit wrapper
+  // below reads it to word run_finished.
   let runFailed = false;
   /** Remote MCP sessions opened mid-setup; closed in the outer finally so
    *  every ending — including the early returns below — tears them down. */
@@ -390,7 +389,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     const continuation = continuesThreadTab(owner, hasPendingQuestion(transcript), opts)
       ? thread.tabs[0]
       : undefined;
-    const target = await resolveRunTab(opts, continuation, thread, run.controller.signal);
+    const target = await resolveRunTab(opts, continuation, run.controller.signal);
 
     if ("error" in target) {
       emit({ type: "error", message: target.error });
@@ -435,16 +434,6 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     // The page, not the tab: a tab id dies with its tab, and what a stopped run
     // needs to resume is the address it was working (see onTabGone).
     let drivenUrl = tab.url;
-    // The strip is born lazy: nothing is grouped at send time (the user may just
-    // be passing through the tab they sent from) — the loop touches it into
-    // being when the run lands its first action, and group_tab can mint it too.
-    const runGroup = createRunGroup({
-      ownerId: run.id,
-      task,
-      keepName: target.resumed === true,
-      ...(target.threadGroupId !== undefined ? { seedGroupId: target.threadGroupId } : {}),
-      drivenTabId: () => drivenTabId,
-    });
     const starterTab = target.starter === true;
     const driver = createDriver(tab.id, {
       ownerId: run.id,
@@ -523,8 +512,8 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     /**
      * Put the page back and carry on, or end the way an attended run ends. The
      * driver's own openTab is the whole move: it creates the tab, waits out the
-     * load and re-targets, which fires onSwitch and takes the badge, the strip
-     * bookkeeping and the panel's chip along with it.
+     * load and re-targets, which fires onSwitch and takes the badge and the
+     * panel's chip along with it.
      */
     const reopenDrivenTab = async (lost: string) => {
       try {
@@ -631,7 +620,6 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         runId: run.id,
         conversationId,
         modelId: resolvedProvider.model,
-        runGroup,
         owner,
         ...(autoApprove ? { autoApprovePlan: true } : {}),
         ...(mcp.tools.length > 0 ? { mcp } : {}),
@@ -885,11 +873,6 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         ambientSettle = { outcome, tabId: drivenTabId };
       }
       indicatorsSettled = true;
-      // The thread's strip: the one this run minted, or the seed it was told to
-      // join. A run that only read a page mints nothing, yet its tab is sitting
-      // in the thread's strip all the same — recording no group there is what
-      // makes the next run mint a second one.
-      const threadGroupId = runGroup.groupId ?? target.threadGroupId;
       // Runs whatever unwinds the loop — done, error, stop, question. A "no" to
       // the plan is the exception: the tab this run opened for the job is litter
       // to take back rather than a result to keep, and a page the agent only
@@ -897,15 +880,12 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
       if (discardRejectedOpened || discardUnusedStarter) {
         await discardRunTab(tab.id);
       } else if (planRejected) {
-        // "No, don't touch this" names no outcome. Nothing is unfiled: the gate
-        // means a first-plan rejection happens before any grouping, and after a
-        // mid-run replan the strip holds real work. Just put it away.
-        await collapseRunGroup(runGroup.groupId);
-        await persistDrivenTabFor(conversationId, drivenTabId, threadGroupId, lostPage());
+        // "No, don't touch this" names no outcome: keep the tab's record and
+        // close nothing.
+        await persistDrivenTabFor(conversationId, drivenTabId, lostPage());
       } else {
-        await persistDrivenTabFor(conversationId, drivenTabId, threadGroupId, lostPage());
+        await persistDrivenTabFor(conversationId, drivenTabId, lostPage());
         const outcome = runFailed ? "failed" : endedOnQuestion ? "question" : "done";
-        await settleRunTab(runGroup.groupId, task, outcome);
         // An unattended run's own tab is scratch space, not a result. Nobody
         // asked for it and nobody is looking at it, so leaving one behind per
         // fire means an hourly schedule buries the browser inside a day — the
@@ -1030,11 +1010,7 @@ export function continuesThreadTab(
 
 interface RunTab {
   tab: chrome.tabs.Tab;
-  /** The thread's live strip, resolved at run start — the seed the run's own
-   *  labeling joins. Never the run's group: the run has none until its first action. */
-  threadGroupId?: number;
-  /** The run continues the conversation's own tab — it joins its strip without
-   *  renaming it, whatever the task fragment says. */
+  /** This run continues the conversation's own tab, whatever the task fragment says. */
   resumed?: boolean;
   /** This run opened the tab, so a rejected plan can take it back. */
   opened?: boolean;
@@ -1102,9 +1078,7 @@ function isBlankPage(url: string | undefined): boolean {
  * nowhere else, and re-visiting its url in a fresh tab would both lose it and
  * open a second live session the site may read as a bot. So the run takes the
  * tab as-is and the plan gate carries the "don't touch this" decision to the
- * user; the tab is never the run's to close. Grouping waits for the first
- * action — a message sent in passing must not file the tab the user happens to
- * be on.
+ * user; the tab is never the run's to close.
  *
  * Continuity outranks adoption once the thread has a tab (`continuesThreadTab`):
  * a follow-up typed elsewhere is usually steering from wherever the user happens
@@ -1136,7 +1110,6 @@ function isBlankPage(url: string | undefined): boolean {
 export async function resolveRunTab(
   opts: StartRunOptions,
   continuation: LastTab | undefined,
-  thread: ThreadTabs,
   signal: AbortSignal,
 ): Promise<RunTab | { error: string }> {
   signal.throwIfAborted();
@@ -1146,10 +1119,9 @@ export async function resolveRunTab(
       return { error: i18n.t("errors.bridgeTabUnavailable") };
     }
     signal.throwIfAborted();
-    const threadGroupId = await liveThreadGroup(thread, tab);
-    return { tab, adopted: true, threadGroupId, resumed: opts.answerQuestion };
+    return { tab, adopted: true, resumed: opts.answerQuestion };
   }
-  const reused = await reuseContinuationTab(continuation, thread);
+  const reused = await reuseContinuationTab(continuation);
   if (reused && (await canUseRunTab(opts.runId, reused.tab))) {
     signal.throwIfAborted();
     // Context, not a target: where the user sat when they sent this. The run
@@ -1170,12 +1142,7 @@ export async function resolveRunTab(
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab && tab.id !== reused?.tab.id && (await canUseRunTab(opts.runId, tab))) {
       signal.throwIfAborted();
-      const threadGroupId = await liveThreadGroup(thread, tab);
-      return {
-        tab,
-        adopted: true,
-        ...(threadGroupId !== undefined ? { threadGroupId } : {}),
-      };
+      return { tab, adopted: true };
     }
   }
 
@@ -1200,13 +1167,11 @@ export async function resolveRunTab(
     await waitForLoad(tab.id);
     signal.throwIfAborted();
     const loaded = await chrome.tabs.get(tab.id);
-    const threadGroupId = await liveThreadGroup(thread, loaded);
     signal.throwIfAborted();
     return {
       tab: loaded,
       opened: true,
       starter: !opts.newTab && !opts.url && !continuationUrl,
-      ...(threadGroupId !== undefined ? { threadGroupId } : {}),
     };
   } catch (e) {
     await discardRunTab(tab.id);
@@ -1233,29 +1198,16 @@ async function canUseRunTab(runId: string, tab: chrome.tabs.Tab): Promise<boolea
  * to the very page the question was asked on, and any panel follow-up keeps
  * working where earlier runs did. Re-opening the url would be a cold copy —
  * a fresh load throws away the state the work was ABOUT (the half-filled
- * booking form, the search results, the scrolled thread). The thread's strip
- * is resolved like any run's: the tab still sitting in it seeds the join,
- * across a restart's id churn too, while a tab the user refiled since fails
- * the ownership check — theirs, and the continuation neither renames it nor
- * rips the tab out.
+ * booking form, the search results, the scrolled thread).
  */
-async function reuseContinuationTab(
-  last: LastTab | undefined,
-  thread: ThreadTabs,
-): Promise<RunTab | undefined> {
+async function reuseContinuationTab(last: LastTab | undefined): Promise<RunTab | undefined> {
   if (last?.tabId === undefined) return undefined;
   try {
     const tab = await chrome.tabs.get(last.tabId);
-    const threadGroupId = await liveThreadGroup(thread, tab);
     // The run continues where the question arose — the very tab it was driving,
     // which under adoption IS the user's tab. The model must hear that, or it
     // reads the "your own tab is untouched" line while sitting on theirs.
-    return {
-      tab,
-      adopted: true,
-      resumed: true,
-      ...(threadGroupId !== undefined ? { threadGroupId } : {}),
-    };
+    return { tab, adopted: true, resumed: true };
   } catch {
     // The tab died since the last run — nothing to continue on.
     return undefined;
@@ -1310,293 +1262,36 @@ async function discardRunTab(tabId: number): Promise<void> {
   try {
     await chrome.tabs.remove(tabId);
   } catch {
-    // Already closed — the group went with it.
-  }
-}
-
-/** Put the strip away without naming an outcome — a rejected plan's settle. */
-async function collapseRunGroup(groupId: number | undefined): Promise<void> {
-  if (groupId === undefined) return;
-  try {
-    await chrome.tabGroups.update(groupId, { collapsed: true });
-  } catch {
-    // The group died during the run.
-  }
-}
-
-/** Tab-group titles cap at ~25 chars before they ellipsis into noise. */
-const GROUP_TITLE_MAX = 25;
-
-function groupTitle(task: string, mark = ""): string {
-  const excerpt = task.replace(/\s+/g, " ").trim();
-  const short =
-    excerpt.length > GROUP_TITLE_MAX ? `${excerpt.slice(0, GROUP_TITLE_MAX)}…` : excerpt;
-  return `${mark}${short}`;
-}
-
-/** The outcome mark a run leaves on its group's title — resume strips it, settle re-marks it. */
-const SETTLE_MARK = /^[✓✗?] /;
-
-/**
- * A group is this thread's only while it still carries our fingerprints: every
- * strip we label is green, and a settled one wears its outcome mark. Anything
- * else is a group the user built — even around a page we happened to drive —
- * and is never ours to rename or rip.
- */
-function isThreadStrip(group: chrome.tabGroups.TabGroup): boolean {
-  return SETTLE_MARK.test(group.title ?? "") || group.color === "green";
-}
-
-/**
- * The group the thread's tabs live under, when it is still the thread's. One
- * strip per conversation PER WINDOW — Chrome groups can't span windows — found
- * by content, not by remembered ids: tab and group ids die with a browser
- * restart, the urls the conversation drove survive them.
- *
- * Strongest first: the tab in hand, already sitting in a strip of ours on a url
- * this conversation drove — never rip the tab the user is looking at out of its
- * strip. Then the records, by liveness: strips outlive their tabs (the driven
- * tab gets closed once the task is done; the group_tab'd ones stay), so a
- * recorded group still alive in this window IS the thread's — ownership checked,
- * since a restarted browser can hand an old id to somebody else's group. Last,
- * the window itself: a strip session-restore recreated under fresh ids is found
- * by what it holds — any page the thread worked, which is why the strip's whole
- * membership is recorded and not just the tab the run drove. That is the case
- * the driven-tab list alone cannot answer: the user closes the finished tab and
- * the strip stands on the ones `group_tab` filed.
- */
-export async function liveThreadGroup(
-  thread: ThreadTabs,
-  forTab: chrome.tabs.Tab,
-): Promise<number | undefined> {
-  const { tabs } = thread;
-  const seen = new Set<number>();
-  const owns = async (groupId: number): Promise<boolean> => {
-    try {
-      return isThreadStrip(await chrome.tabGroups.get(groupId));
-    } catch {
-      return false; // dead group — no strip there
-    }
-  };
-
-  if (
-    forTab.url &&
-    forTab.groupId >= 0 &&
-    tabs.some((t) => t.url === forTab.url) &&
-    (await owns(forTab.groupId))
-  ) {
-    return forTab.groupId;
-  }
-  seen.add(forTab.groupId);
-
-  for (const t of tabs) {
-    if (t.groupId === undefined || seen.has(t.groupId)) continue;
-    seen.add(t.groupId);
-    try {
-      const group = await chrome.tabGroups.get(t.groupId);
-      if (group.windowId === forTab.windowId && isThreadStrip(group)) return t.groupId;
-    } catch {
-      // Dead group — try the next record.
-    }
-  }
-
-  // The window scan: a strip the records can no longer name (session restore
-  // recreated it under fresh ids) is still sitting there, holding pages the
-  // thread worked. Driven urls first — the strongest evidence — then the rest
-  // of what the strip held when it settled.
-  let windowTabs: chrome.tabs.Tab[];
-  try {
-    windowTabs = await chrome.tabs.query({ windowId: forTab.windowId });
-  } catch {
-    return undefined;
-  }
-  const groupedByUrl = new Map<string, number>();
-  for (const t of windowTabs) {
-    if (t.url && t.groupId >= 0 && !groupedByUrl.has(t.url)) groupedByUrl.set(t.url, t.groupId);
-  }
-  for (const url of [...tabs.map((t) => t.url), ...thread.stripUrls]) {
-    const groupId = groupedByUrl.get(url);
-    if (groupId === undefined || seen.has(groupId)) continue;
-    seen.add(groupId);
-    if (await owns(groupId)) return groupId;
-  }
-  return undefined;
-}
-
-/**
- * Group the run's tab and name the group after the task — the strip then says
- * what that tab is. A follow-up in the same thread files its tab under the
- * group the thread already has (one labeled strip per conversation, not one
- * per run); a stale id — closed group, or the group lives in another window —
- * falls back to a fresh group. keepName is for continuations: the strip keeps
- * the name it parked with (unmarked, re-expanded), because the task at hand is
- * the user's answer fragment, not a name. Best-effort: grouping must never
- * fail a run.
- */
-export async function labelRunTab(
-  tabId: number,
-  task: string,
-  threadGroupId?: number,
-  keepName = false,
-): Promise<number | undefined> {
-  try {
-    const groupId =
-      threadGroupId === undefined
-        ? await chrome.tabs.group({ tabIds: tabId })
-        : await chrome.tabs
-            .group({ tabIds: tabId, groupId: threadGroupId })
-            .catch(() => chrome.tabs.group({ tabIds: tabId }));
-    let title = groupTitle(task);
-    if (keepName) {
-      try {
-        const group = await chrome.tabGroups.get(groupId);
-        const base = group.title?.replace(SETTLE_MARK, "").trim();
-        if (base) title = base;
-      } catch {
-        // The group's name is unreadable — the task title stands.
-      }
-    }
-    // Re-open a settled (collapsed) group: the user just pressed send and is
-    // watching this tab — a collapsed group would swallow it.
-    await chrome.tabGroups.update(groupId, { title, color: "green", collapsed: false });
-    return groupId;
-  } catch (e) {
-    log.debug("tab grouping skipped:", e instanceof Error ? e.message : String(e));
-    return undefined;
+    // Already closed.
   }
 }
 
 /**
- * The run's strip, minted on first touch (see RunGroup in tools.ts for the
- * contract). Joins the thread's seed strip when one was resolved at run start;
- * otherwise mints around the first tab the run acts on. Either way the tab must
- * be loose or already home: a tab sitting in any other group is left alone —
- * that's a group the user (or another chat) owns, never ours to rip.
- */
-export function createRunGroup(opts: {
-  ownerId: string;
-  task: string;
-  /** A continuation joins its parked strip without renaming it. */
-  keepName: boolean;
-  /** The thread's live strip, resolved at run start — the run's labeling joins it. */
-  seedGroupId?: number;
-  drivenTabId: () => number;
-}): RunGroup {
-  let groupId: number | undefined;
-
-  const label = async (tabId: number): Promise<number | undefined> => {
-    claimTab(opts.ownerId, tabId);
-    if (groupId !== undefined) {
-      // The strip exists — file the tab into it. Best-effort: a tab in another
-      // window can't join, and a run never fails over its strip.
-      try {
-        await chrome.tabs.group({ tabIds: tabId, groupId });
-      } catch {
-        // Cross-window or gone — the tab stays where it is.
-      }
-      return groupId;
-    }
-    try {
-      const t = await chrome.tabs.get(tabId);
-      if (t.groupId >= 0 && t.groupId !== opts.seedGroupId) return undefined;
-    } catch {
-      return undefined; // the tab died between the tool call and here
-    }
-    groupId = await labelRunTab(tabId, opts.task, opts.seedGroupId, opts.keepName);
-    return groupId;
-  };
-
-  return {
-    get groupId() {
-      return groupId;
-    },
-    touch: async () => {
-      await label(opts.drivenTabId());
-    },
-    file: (tabId) => label(tabId),
-  };
-}
-
-/**
- * Retitle the run's tab group with the outcome and collapse it — the strip
- * keeps saying what happened, out of the user's way. Only the mark changes: the
- * name the group already carries survives, because on a continuation the task
- * at hand is the user's answer fragment ("the March one"), and a name the user
- * gave the strip themselves is theirs. Best-effort: the tab may already be gone.
- */
-export async function settleRunTab(
-  groupId: number | undefined,
-  task: string,
-  outcome: "done" | "failed" | "question",
-): Promise<void> {
-  if (groupId === undefined) return;
-  const mark = outcome === "failed" ? "✗ " : outcome === "question" ? "? " : "✓ ";
-  try {
-    const group = await chrome.tabGroups.get(groupId);
-    const base = group.title?.replace(SETTLE_MARK, "").trim() || task;
-    await chrome.tabGroups.update(groupId, { title: groupTitle(base, mark), collapsed: true });
-  } catch {
-    // The tab (and its group) died during the run.
-  }
-}
-
-/**
- * What the thread's strip holds now — the key the next run re-finds it by once
- * ids have died. Read at settle rather than accumulated during the run: the
- * group itself is the record, so a tab the user pulled out drops out, and one
- * query covers every way a tab got in (the driven tab, the tabs the run
- * switched through, the ones `group_tab` filed). Undefined when the run had no
- * strip — the thread's last known membership stands rather than being erased.
- */
-async function stripMembership(threadGroupId: number | undefined): Promise<string[] | undefined> {
-  if (threadGroupId === undefined) return undefined;
-  try {
-    const tabs = await chrome.tabs.query({ groupId: threadGroupId });
-    return tabs.map((t) => t.url).filter((url): url is string => !!url);
-  } catch {
-    return undefined; // the group died with the run — keep what we knew
-  }
-}
-
-/**
- * Remember the tab this run drove so the next run can spot a tab change — and
- * go back to the tab itself when it answers a question — plus what the strip
- * holds, in one write. The final state is read fresh: navigations mid-run leave
- * the start-time title, url and group stale.
+ * Remember the tab this run drove so the next run can spot a tab change and
+ * go back to the tab itself when it answers a question. The final state is
+ * read fresh: navigations mid-run leave the start-time title and url stale.
  *
  * A tab that died during the run has no final state to read, and that is
  * precisely the run whose page the user most wants back — so the run hands over
  * what it last knew (`lost`) and the record keeps the page without the tab: no
- * id, no group, just the address the settled band's chip reopens from.
+ * id, just the address the settled band's chip reopens from.
  */
 async function persistDrivenTabFor(
   conversationId: string,
   tabId: number,
-  threadGroupId: number | undefined,
   lost?: { url: string; title: string },
 ): Promise<void> {
-  const stripUrls = await stripMembership(threadGroupId);
   try {
     const tab = await chrome.tabs.get(tabId);
     if (!tab.url) return;
-    await recordDrivenTabFor(
-      conversationId,
-      {
-        url: tab.url,
-        title: tab.title ?? "",
-        tabId,
-        // Only the thread's own strip counts: a tab the run switched into
-        // mid-flight may sit in a group of the user's own, and that label is
-        // theirs — never ours to reuse or retitle.
-        ...(threadGroupId !== undefined && tab.groupId === threadGroupId
-          ? { groupId: tab.groupId }
-          : {}),
-      },
-      stripUrls,
-    );
+    await recordDrivenTabFor(conversationId, {
+      url: tab.url,
+      title: tab.title ?? "",
+      tabId,
+    });
   } catch {
-    // The tab died during the run. The strip snapshot rides with it; the page
-    // itself survives whenever the run was still holding its address.
-    if (lost) await recordDrivenTabFor(conversationId, lost, stripUrls);
+    // The tab died during the run; the page itself survives whenever the run
+    // was still holding its address.
+    if (lost) await recordDrivenTabFor(conversationId, lost);
   }
 }

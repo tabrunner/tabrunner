@@ -20,8 +20,8 @@ export const WIDGET_HOST_ID = "tabrunner-status-widget";
  * - waiting (either voice): the pulse settles into a still "?" — blocked on
  *   you, not working;
  * - settled: a run's receipt. When a run ends, the mark does not quietly
- *   vanish — it settles into the same ✓/✗ the run's tab group wears, and the
- *   page takes it down itself after a few seconds. An ending you can see beats
+ *   vanish — it settles into a ✓/✗ receipt, and the page takes it down itself
+ *   after a few seconds. An ending you can see beats
  *   one you infer from a mark that disappeared. Three exits, because the page
  *   timer is the one that can fail (a background tab Chrome froze runs no
  *   timers at all, and the receipt then outstays the run by however long the
@@ -206,7 +206,7 @@ export function paintWidget(hostId: string, state: WidgetState): void {
       font-size: 10px; font-weight: 700;
     }
     .wait { background: #fbbf24; color: #451a03; }
-    /* The receipt speaks the strip's settle language: ✓ done, ✗ failed. */
+    /* The receipt speaks the same ✓/✗ language as the page pill. */
     .end.ok { background: #34d399; color: #022c22; }
     .end.bad { background: #dc2626; color: #ffffff; }
     @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }

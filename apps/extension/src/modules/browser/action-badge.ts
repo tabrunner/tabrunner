@@ -12,8 +12,7 @@
  *
  * So closing the panel could leave nothing on screen at all. This is the floor
  * under that: painted by the browser itself, on every page type, whatever the
- * pref says. Alongside the run's green tab group (also injection-free), it
- * means "did my task keep running?" always has an answer within a glance.
+ * pref says, so "did my task keep running?" always has an answer within a glance.
  *
  * Count, not a dot, because the number is the part no other surface carries
  * once the panel is closed — one run, or four waiting behind it. Parked on the
@@ -63,7 +62,7 @@ export async function syncActionBadge(count: number, state: BadgeState = {}): Pr
       await chrome.action.setBadgeTextColor({ color: failed ? FAIL_FG : BADGE_FG });
     }
   } catch {
-    // No toolbar to paint — the tab group still names the work.
+    // No toolbar to paint — best-effort, like every ambient signal.
   }
   // Last, and in its own try: REC is the least of what this badge says, and a
   // Chrome that refused the tooltip must not cost us the count. Restoring reads

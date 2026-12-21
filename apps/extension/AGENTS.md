@@ -67,11 +67,7 @@ UI-only (including its zustand `store.ts`); everything else is background-safe. 
   gate protects a page the user didn't want touched) — and every follow-up **continues on
   the conversation's own tab while it lives**: a message typed elsewhere is usually steering,
   not a move order, so the send-time page rides along as model context (`submitPage`) instead
-  of silently becoming the target. Every tab the run acts on joins one green strip per
-  conversation per window (Chrome groups can't span windows), found by content — a group is
-  the thread's only while it holds a url the conversation drove and still looks like ours —
-  minted at the first action, never at send time; a tab already in somebody's group is never
-  ripped into it. It opens its own
+  of silently becoming the target. It opens its own
   tab only when there's no page to work: blank/new-tab, a restricted page, an MCP client,
   or an explicit URL. Runs survive panel close.
   Action tools

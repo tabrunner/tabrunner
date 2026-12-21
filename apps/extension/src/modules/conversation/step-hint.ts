@@ -62,7 +62,6 @@ export function stepHint(
     case "scroll_up":
       return typeof args.amount === "number" ? `${args.amount}px` : undefined;
     case "switch_tab":
-    case "group_tab":
     case "close_tab":
       return typeof args.tab_id === "number" ? `#${args.tab_id}` : undefined;
     default:

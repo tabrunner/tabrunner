@@ -58,7 +58,7 @@ import {
   landedHost,
   parsePlanPayload,
 } from "./tools";
-import type { RunGroup, ToolResult } from "./tools";
+import type { ToolResult } from "./tools";
 import type { RunOwner } from "./active-runs";
 import { buildSystemPrompt, buildTaskMessage, buildToolDefs, SECRETS_SECTION } from "./prompt";
 import { confirmAction, matchesReviewedClick, sameTarget } from "./confirm-step";
@@ -125,7 +125,6 @@ const GATED_TOOLS = new Set([...ACTION_TOOLS, "schedule_task"]);
 const STEP_TOOLS = new Set([
   ...GATED_TOOLS,
   ...PAGE_READS,
-  "group_tab",
   "remember",
   "save_skill",
   "cancel_schedule",
@@ -168,7 +167,6 @@ export interface LoopOptions {
   task: string;
   runId?: string;
   conversationId?: string;
-  runGroup?: RunGroup;
   owner?: RunOwner;
   recorder?: RunRecorder;
   scheduleId?: string;
@@ -399,7 +397,6 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     driver,
     task,
     conversationId,
-    runGroup,
     owner,
     scheduleId,
     recorder,
@@ -564,7 +561,6 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
 
         const raw = await executeTool(toolCall, driver, {
           conversationId,
-          runGroup,
           owner,
           scheduleId,
           skills: runSkills.all,
@@ -588,7 +584,6 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           throw new Error(result.error ?? i18n.t("errors.failed", { error: "unknown" }));
         }
 
-        if (ACTION_TOOLS.has(def.name)) await runGroup?.touch();
         if (PAGE_WORK_TOOLS.has(def.name)) batchActed = true;
         if (NEW_PAGE_TOOLS.has(def.name)) batchPageChanged = true;
 
