@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { OPENCODE_CLI_USER_AGENT } from "@providerkit/core";
 import {
   checkCredential,
   effectiveEffort,
@@ -14,7 +15,6 @@ import {
   pickLatestModel,
   resolveProviderModel,
 } from "../models";
-import { PRESETS } from "../presets";
 import { saveProvider } from "../storage";
 import { ProviderError, REASONING_EFFORTS } from "../types";
 import type { ProviderConfig } from "../types";
@@ -58,16 +58,8 @@ function stubChatGptFetch(status: number, body: unknown) {
   return mock;
 }
 
-function enableZenForTest(): void {
-  const preset = PRESETS.find((entry) => entry.id === "opencode");
-  if (!preset) throw new Error("Missing disabled Zen integration");
-  delete preset.disabled;
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
-  const preset = PRESETS.find((entry) => entry.id === "opencode");
-  if (preset) preset.disabled = true;
 });
 
 describe("listModels", () => {
@@ -362,13 +354,11 @@ describe("copilot listing filter", () => {
 });
 
 describe("gateway model routing", () => {
-  beforeEach(enableZenForTest);
-
   const zen: ProviderConfig = {
     id: "opencode",
     name: "OpenCode Zen",
     shape: "openai",
-    baseUrl: "https://opencode.ai/zen/v1",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
     apiKey: "sk-test",
     createdAt: 0,
   };
@@ -378,31 +368,31 @@ describe("gateway model routing", () => {
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
   };
 
-  it("routes Zen Claude models to Anthropic Messages one level up", async () => {
+  it("routes Zen Claude and Qwen models to their Anthropic Messages host", async () => {
     const resolved = await resolveProviderModel({ ...zen, model: "claude-sonnet-5-5" });
     expect(resolved.shape).toBe("anthropic");
-    expect(resolved.baseUrl).toBe("https://opencode.ai/zen");
+    expect(resolved.baseUrl).toBe("https://opencode.ai/inference/anthropic");
   });
 
-  it("routes Zen GPT models to Responses on the same base", async () => {
-    for (const model of ["gpt-5.5", "gpt-5.3-codex-spark"]) {
+  it("routes Zen GPT and SubQ models to Responses on the OpenAI host", async () => {
+    for (const model of ["gpt-5.5", "gpt-5.3-codex-spark", "subq-1"]) {
       const resolved = await resolveProviderModel({ ...zen, model });
       expect(resolved.shape, model).toBe("responses");
-      expect(resolved.baseUrl, model).toBe("https://opencode.ai/zen/v1");
+      expect(resolved.baseUrl, model).toBe("https://opencode.ai/inference/openai/v1");
     }
   });
 
-  it("routes Zen Gemini models to Google's wire on the same base", async () => {
+  it("routes Zen Gemini models to Google's wire host", async () => {
     const resolved = await resolveProviderModel({ ...zen, model: "gemini-3.8-flash" });
     expect(resolved.shape).toBe("gemini");
-    expect(resolved.baseUrl).toBe("https://opencode.ai/zen/v1");
+    expect(resolved.baseUrl).toBe("https://opencode.ai/inference/google/v1beta");
   });
 
   it("leaves the Zen free shelf on the preset's chat completions", async () => {
     for (const model of ["big-pickle", "minimax-m3.1-flash-free", "glm-5.3-flash-free"]) {
       const resolved = await resolveProviderModel({ ...zen, model });
       expect(resolved.shape, model).toBe("openai");
-      expect(resolved.baseUrl, model).toBe("https://opencode.ai/zen/v1");
+      expect(resolved.baseUrl, model).toBe("https://opencode.ai/inference/openai/v1");
     }
   });
 
@@ -494,7 +484,7 @@ describe("effort levels per model", () => {
     id: "opencode",
     name: "OpenCode Zen",
     shape: "openai",
-    baseUrl: "https://opencode.ai/zen/v1",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
   };
 
   it("offers every level to the adaptive Claude models and none to Haiku 4.5", () => {
@@ -539,8 +529,6 @@ describe("effort levels per model", () => {
 });
 
 describe("account and free model discovery", () => {
-  beforeEach(enableZenForTest);
-
   const chatgpt: ProviderConfig = {
     ...openaiConfig,
     id: "chatgpt",
@@ -559,8 +547,8 @@ describe("account and free model discovery", () => {
     ...openaiConfig,
     id: "opencode",
     name: "OpenCode Zen",
-    baseUrl: "https://opencode.ai/zen/v1",
-    apiKey: "",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
+    apiKey: "oc_sk_test",
   };
   const catalog = {
     models: [
@@ -639,43 +627,31 @@ describe("account and free model discovery", () => {
     ).toBe("high");
   });
 
-  it("uses public access and never offers paid or decision-only Zen models", async () => {
+  it("lists Zen's live chat catalog with the account key and the CLI identity", async () => {
     const mock = stubFetch(200, {
       data: [
-        { id: "paid-newest", created: 999 },
+        { id: "paid-newest", created: 999, type: "chat", recommended_api: "chat-completions" },
         { id: "jev-1.13-free", created: 998 },
+        { id: "image-model", created: 997, type: "image", recommended_api: "images" },
         { id: "big-pickle", created: 1 },
         { id: "deepseek-v4.1-flash-free", created: 2 },
       ],
     });
     expect((await listModels(zen)).map((model) => model.id)).toEqual([
+      "paid-newest",
       "big-pickle",
       "deepseek-v4.1-flash-free",
     ]);
-    expect(new Headers(mock.mock.calls[0]![1]?.headers).get("Authorization")).toBe("Bearer public");
+    const [url, init] = mock.mock.calls[0]!;
+    expect(url).toBe("https://opencode.ai/inference/openai/v1/models");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer oc_sk_test");
+    expect(headers.get("user-agent")).toBe(OPENCODE_CLI_USER_AGENT);
     const resolved = await resolveProviderModel(zen);
-    expect(resolved.apiKey).toBe("public");
-    expect(resolved.model).toBe("deepseek-v4.1-flash-free");
-    await expect(resolveProviderModel({ ...zen, model: "paid-newest" })).rejects.toMatchObject({
-      kind: "model",
-    });
-  });
-});
-
-describe("disabled chat providers", () => {
-  it("rejects resolution and listing before refreshing credentials or fetching", async () => {
-    const fetch = stubFetch(200, { data: [{ id: "big-pickle" }] });
-    const zen: ProviderConfig = {
-      ...openaiConfig,
-      id: "opencode",
-      name: "OpenCode Zen",
-      baseUrl: "https://opencode.ai/zen/v1",
-      apiKey: "public",
-    };
-    await expect(resolveProviderModel(zen)).rejects.toMatchObject({ status: 410, kind: "model" });
-    await expect(listStoredModels(zen)).rejects.toMatchObject({ status: 410, kind: "model" });
-    await expect(listModels(zen)).rejects.toMatchObject({ status: 410, kind: "model" });
-    expect(fetch).not.toHaveBeenCalled();
+    expect(resolved.model).toBe("paid-newest");
+    expect((await resolveProviderModel({ ...zen, model: "pinned-model" })).model).toBe(
+      "pinned-model",
+    );
   });
 });
 

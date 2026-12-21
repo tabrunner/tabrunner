@@ -167,29 +167,30 @@ The load-bearing details of talking to each provider shape. Read this when a tas
 - **Model lists come from the connection.** No preset ships a hardcoded model list.
   `listModels` (`models.ts`) queries the provider's own catalog: `GET {base}/v1/models`
   (Anthropic), `GET {base}/models` (OpenAI, Gemini and non-ChatGPT Responses),
-  `listChatGPTModels` from `@providerkit/core/auth` for ChatGPT, and
+  `listModels` from `@providerkit/core` for OpenCode Zen (whose catalog keeps chat entries and
+  sends the CLI identity), `listChatGPTModels` from `@providerkit/core/auth` for ChatGPT, and
   `listAntigravityModels` from `@providerkit/core/auth` (after stamping the Antigravity Hub
   `User-Agent`) for Google Antigravity. Auto resolves to the newest listed model (or catalog
   priority on ChatGPT/Antigravity). Endpoints without a list route require entering a model id
   manually in the picker.
   The picker, slash menu and run use the same connection-keyed cache. A failed refresh
   keeps the last list and marks it as possibly out of date; an empty account catalog
-  stays empty. The picker offers Refresh models in place. Runs revalidate ChatGPT,
-  Antigravity and public Zen models before sending a task and never silently change a saved
-  model. Human labels stay in `ModelInfo.name`; ids stay on the wire and in tooltips.
+  stays empty. The picker offers Refresh models in place. Runs revalidate ChatGPT and
+  Antigravity models before sending a task and never silently change a saved model. Human
+  labels stay in `ModelInfo.name`; ids stay on the wire and in tooltips.
   Reported context windows feed `context-window.ts`, below ceilings learned from real
   rejections and above the 200k default.
-- **Zen chat stays behind a disabled preset flag.** `ProviderPreset.disabled` makes an
-  option unavailable for new selection and sends it to the bottom of the list. The shared
-  support predicate drives setup, pickers, onboarding and default selection. Model listing,
-  resolution and provider construction reject disabled presets before network calls.
-  Saved credentials are not deleted. An existing chat pin stays intact and gets a clear
-  choose-another-provider error, rather than silently moving a scheduled chat to another
-  provider. OpenCode Go and Jev's separate decision endpoint are unchanged.
-  Zen's public credential, model routing, session headers and read-tool compatibility code
-  remain for a future repair. Native OpenCode succeeded in controlled checks, but requests
-  with TabRunner's own instructions still returned `FreeUsageLimitError`, including checks
-  against the current upstream inference endpoint and model-identity card. This does not
-  prove a new account exhausted quota or that OpenCode rejects every custom prompt.
-  Re-enable the preset only after an app-compatible request is verified without replacing
-  browser safety rules. A model-list response alone does not prove generation works.
+- **OpenCode Zen runs on `@providerkit/core`'s opencode-zen adapter.** Chat turns call
+  `presetAdapter("opencode-zen", …)` instead of the shape switch in `factory.ts`, so the
+  package owns the v2 inference hosts (`opencode.ai/inference/...`), per-family routing, the
+  CLI-shaped session and project identity, trace headers, harness preamble, CLI tool manifest
+  and reply filter that the free shelf requires. The reply filter keeps only the caller's own
+  tool calls, and a caller with no tools is asked for text. `origin.ts` stamps the CLI
+  `User-Agent` on `/inference/` (chat and catalog) and `/console/auth/` (device sign-in),
+  because Chromium ignores `User-Agent` on fetch; OpenCode Go and the user's own tabs keep
+  their own UA. Zen lists its catalog through `@providerkit/core`'s `listModels`
+  (`preset: "opencode-zen"`). Anonymous free access needs Bun's fetch fingerprint on the
+  vendor side and is refused from a browser, so the form requires the OpenCode account
+  sign-in or an API key. Stored rows with the old `/zen/v1` base or the saved `public`
+  placeholder migrate on read. OpenCode Go has its own v2 inference routes in `presets.ts`,
+  and Jev keeps its separate decision endpoint.

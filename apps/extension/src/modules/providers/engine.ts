@@ -1,10 +1,9 @@
-import { isChatProviderSupported } from "./status";
 import type { ConversationEngine, ProviderConfig } from "./types";
 
 /**
  * Which provider a conversation runs on, and with what.
  *
- * The pin wins, else the supported stored pick, else the first supported row.
+ * The pin wins, else the stored pick, else the first configured row.
  * Everything that answers "what will this run on" goes through here — the
  * composer chip, the slash pickers, the context gauge's denominator, the error
  * bubble's key dialog, and the run itself. They must agree, and a surface that
@@ -26,14 +25,9 @@ export function engineProvider(
 ): ProviderConfig | undefined {
   const pinned = pin ? providers.find((p) => p.id === pin.providerId) : undefined;
   if (!pinned || !pin) {
-    return (
-      providers.find((p) => p.id === activeId && isChatProviderSupported(p)) ??
-      providers.find(isChatProviderSupported)
-    );
+    return providers.find((p) => p.id === activeId) ?? providers[0];
   }
 
-  // Keep a real pin to a disabled provider. The run must explain its unavailability,
-  // never silently move an old chat or schedule to a different paid provider.
   const next = { ...pinned };
   if (pin.model) next.model = pin.model;
   else delete next.model;

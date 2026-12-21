@@ -13,7 +13,6 @@ import {
 } from "@providerkit/core";
 import { formatResetRelative } from "./rate-limit";
 import { PRESETS, providerDisplayName } from "./presets";
-import { zenSessionHeaders } from "./zen";
 import { createLogger, truncate } from "@/lib/logger";
 import { i18n } from "@/i18n";
 
@@ -238,13 +237,10 @@ export function providerHeaders(id: string, messages?: ChatMessage[]): Record<st
 
 /**
  * The per-conversation header, sent on chat turns for the presets that name
- * one: OpenCode's routing header (`x-opencode-session`, both Zen rows) and the
- * ChatGPT backend's `session-id`. Absent when the preset doesn't ask or the
- * run carries no conversation (a probe outside any chat).
- *
- * OpenCode Zen is the exception: its free tier checks the id's shape, so that
- * row sends the full set OpenCode's own client sends (see zen.ts). Async only
- * for that forge, which hashes.
+ * one: OpenCode Go's routing header (`x-opencode-session`) and the ChatGPT
+ * backend's `session-id`. Absent when the preset doesn't ask or the run
+ * carries no conversation (a probe outside any chat). OpenCode Zen's session
+ * and identity headers come from @providerkit/core's opencode-zen adapter.
  */
 export async function sessionHeaders(
   id: string,
@@ -252,7 +248,6 @@ export async function sessionHeaders(
 ): Promise<Record<string, string>> {
   const preset = PRESETS.find((p) => p.id === id);
   if (!preset?.sessionHeader || !sessionId) return {};
-  if (preset.free) return zenSessionHeaders(sessionId);
   return { [preset.sessionHeader]: sessionId };
 }
 

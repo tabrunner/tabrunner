@@ -19,8 +19,6 @@ export interface ModelRouteRule {
 export interface ProviderPreset {
   id: string;
   name: string;
-  /** Unavailable for chat selection or requests; saved credentials remain intact. */
-  disabled?: true;
   shape: ProviderShape;
   baseUrl: string;
   apiKeyUrl?: string;
@@ -53,8 +51,9 @@ export interface ProviderPreset {
   signIn?: "key" | "account";
   /**
    * The endpoint serves a standing shelf of free models, which is why the row
-   * leads the picker: it is the shortest path to a first working run. The shelf
-   * sits behind a gate that only OpenCode's own client passes — see zen.ts.
+   * leads the picker: it is the shortest path to a first working run. OpenCode
+   * Zen's free shelf still needs the account sign-in or key, and its free-tier
+   * wire shape lives in @providerkit/core's opencode-zen preset.
    */
   free?: true;
   /**
@@ -109,12 +108,11 @@ export interface ProviderPreset {
    * The header that names the conversation on every chat turn, for the
    * endpoints that key something on it. Its value is the conversation id.
    *
-   * OpenCode's gateways read `x-opencode-session`, the same header pi's opencode
-   * providers send. Without it the free tier answers `FreeTierError`. On Go the
-   * value is the conversation id; on Zen (`free`) it is that id forged into the
-   * `ses_` shape, sent with the rest of the headers OpenCode's client sends — see
-   * zen.ts. The `User-Agent` cannot ride on fetch (Chromium ignores it), so
-   * origin.ts stamps it on the request.
+   * OpenCode Go reads `x-opencode-session`, the same header pi's opencode
+   * providers send. The value is the conversation id. OpenCode Zen's full
+   * session and identity header set comes from @providerkit/core's
+   * opencode-zen adapter; the `User-Agent` cannot ride on fetch (Chromium
+   * ignores it), so origin.ts stamps it on the request.
    *
    * The ChatGPT backend reads `session-id`, and keys its prompt cache on it
    * (with `responsesCacheKey`). @providerkit/core's chatgpt preset sends the
@@ -132,7 +130,9 @@ export interface ProviderPreset {
   /**
    * Prefix-based wire routing for gateway presets that serve different model
    * families on different endpoints (OpenCode Zen/Go). First matching rule wins;
-   * anything unmatched stays on the preset's default shape.
+   * anything unmatched stays on the preset's default shape and base. A rule can
+   * name its own `baseUrl`; without one, Anthropic Messages sit under the
+   * preset's base with `/v1` shed and other shapes keep it.
    */
   modelRoutes?: readonly ModelRouteRule[];
 }
@@ -193,28 +193,35 @@ export const PRESETS: ProviderPreset[] = [
     // Two ways in: sign in with the OpenCode account (the Console's device flow,
     // the first thing the form shows) or paste a key (`apiKeyUrl`). Free means
     // $0 per token, NOT no card: an OpenCode account wants billing details
-    // before it issues a key at all.
+    // before it issues a key at all. Chat goes through @providerkit/core's
+    // opencode-zen adapter, which carries the CLI-shaped request the free shelf
+    // requires; origin.ts stamps the CLI User-Agent that fetch cannot set.
     id: "opencode",
     name: "OpenCode Zen",
-    // Keep the integration for a future repair; current free requests are rejected.
-    disabled: true,
     shape: "openai",
-    baseUrl: "https://opencode.ai/zen/v1",
+    baseUrl: "https://opencode.ai/inference/openai/v1",
     apiKeyUrl: "https://opencode.ai/auth",
     signIn: "account",
     free: true,
-    sessionHeader: "x-opencode-session",
-    effortDialect: "opencode-go",
     // Zen serves each model family on its own wire: Claude and Qwen on Messages,
-    // GPT/Grok/Muse on Responses, Gemini on Google's own, and the free shelf plus
-    // everything else on chat completions.
+    // GPT/Grok/Muse/SubQ on Responses, Gemini on Google's own, and the free shelf
+    // plus everything else on chat completions.
     modelRoutes: [
       {
         prefixes: ["claude-", "qwen3.8-flash", "qwen3.7", "qwen3.6", "qwen3.5"],
         shape: "anthropic",
+        baseUrl: "https://opencode.ai/inference/anthropic",
       },
-      { prefixes: ["gpt-", "grok-", "muse-"], shape: "responses" },
-      { prefixes: ["gemini-"], shape: "gemini" },
+      {
+        prefixes: ["gpt-", "grok-", "muse-", "subq-"],
+        shape: "responses",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+      },
+      {
+        prefixes: ["gemini-"],
+        shape: "gemini",
+        baseUrl: "https://opencode.ai/inference/google/v1beta",
+      },
     ],
     color: "#171717",
     icon: "opencode",
@@ -478,10 +485,7 @@ export const PRESETS: ProviderPreset[] = [
   },
 ];
 
-// Stable sorting keeps disabled options last without changing enabled sections.
-PRESETS.sort((a, b) => Number(a.disabled ?? false) - Number(b.disabled ?? false));
-
-export type PresetSection = "free" | "subscription" | "key" | "unavailable";
+export type PresetSection = "free" | "subscription" | "key";
 
 /**
  * Which picker section a preset sits under. The picker chunks PRESETS by
@@ -489,7 +493,6 @@ export type PresetSection = "free" | "subscription" | "key" | "unavailable";
  * out of place would open a second heading of the same name.
  */
 export function presetSection(preset: ProviderPreset): PresetSection {
-  if (preset.disabled) return "unavailable";
   // Antigravity's free quota is a display fact, not Zen's transport behavior.
   if (preset.id === "antigravity" || preset.free) return "free";
   return preset.auth === "oauth" ? "subscription" : "key";

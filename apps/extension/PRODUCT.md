@@ -30,7 +30,7 @@ Two claims a neighboring product cannot copy:
 2. **Provider choice**: sign in to an AI provider, paste an API key or use a local model.
    Custom OpenAI- and Anthropic-compatible providers also work. Requests go directly to the
    provider; TabRunner has no account or relay server. Availability lives in
-   `src/modules/providers/presets.ts`. Disabled presets stay visible but cannot run chat tasks.
+   `src/modules/providers/presets.ts`.
 
 ## Operating Context
 

@@ -123,24 +123,18 @@ describe("OpenAI request bodies via @providerkit/core", () => {
     async function effortFields(id: string, model: string, effort?: ReasoningEffort) {
       const preset = PRESETS.find((p) => p.id === id);
       if (!preset) throw new Error(`no preset ${id}`);
-      const wasDisabled = preset.disabled;
-      delete preset.disabled;
-      try {
-        const body = await captureBody(
-          {
-            ...base,
-            id,
-            baseUrl: preset.baseUrl,
-            model,
-            ...(effort ? { reasoningEffort: effort } : {}),
-          },
-          messages,
-        );
-        const { reasoning_effort, reasoning, thinking } = body;
-        return { reasoning_effort, reasoning, thinking };
-      } finally {
-        if (wasDisabled) preset.disabled = true;
-      }
+      const body = await captureBody(
+        {
+          ...base,
+          id,
+          baseUrl: preset.baseUrl,
+          model,
+          ...(effort ? { reasoningEffort: effort } : {}),
+        },
+        messages,
+      );
+      const { reasoning_effort, reasoning, thinking } = body;
+      return { reasoning_effort, reasoning, thinking };
     }
 
     it("OpenRouter: 'none' is said per measured model, never as a blanket off", async () => {

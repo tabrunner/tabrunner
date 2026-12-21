@@ -15,28 +15,16 @@ describe("sessionHeaders", () => {
     });
   });
 
-  it("sends Zen the full OpenCode client set, with the id forged into the ses_ shape", async () => {
-    const headers = await sessionHeaders("opencode", "conv-1");
-    const ses = headers["x-opencode-session"]!;
-    expect(ses).toMatch(/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
-    expect(headers).toEqual({
-      "x-opencode-session": ses,
-      "x-opencode-session-id": ses,
-      "x-session-affinity": ses,
-      "x-session-id": ses,
-      "x-opencode-project": "global",
-      "x-opencode-client": "cli",
-    });
-    expect(await sessionHeaders("opencode", "conv-1")).toEqual(headers);
-    expect((await sessionHeaders("opencode", "conv-2"))["x-opencode-session"]).not.toBe(ses);
-  });
-
   it("sends the ChatGPT backend its own name for the same id", async () => {
     expect(await sessionHeaders("chatgpt", "conv-1")).toEqual({ "session-id": "conv-1" });
   });
 
   it("sends nothing without a conversation (a probe outside any chat)", async () => {
-    expect(await sessionHeaders("opencode", undefined)).toEqual({});
+    expect(await sessionHeaders("opencode-go", undefined)).toEqual({});
+  });
+
+  it("leaves Zen's session and identity headers to @providerkit/core's adapter", async () => {
+    expect(await sessionHeaders("opencode", "conv-1")).toEqual({});
   });
 
   it("sends nothing for providers whose preset doesn't ask", async () => {

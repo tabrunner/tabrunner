@@ -75,30 +75,41 @@ describe("initProviderOriginStrip", () => {
 });
 
 describe("user agent stamping", () => {
-  it("gives OpenCode's UA to Zen calls, which the free tier requires", async () => {
-    // Chromium ignores a User-Agent set on fetch, so the rule is the only way.
+  it("stamps the CLI UA on Zen inference and Console sign-in, and leaves Go to itself", async () => {
+    // Chromium ignores a User-Agent set on fetch, so the rules are the only way.
     initProviderOriginStrip();
     await vi.waitFor(() => expect(updateSessionRules).toHaveBeenCalledOnce());
 
-    const zen = userAgentRules(addedRules()).find((r) => r.condition.urlFilter);
-    expect(zen?.action.requestHeaders).toEqual([
-      { header: "user-agent", operation: "set", value: OPENCODE_CLI_USER_AGENT },
-    ]);
+    const zenRules = userAgentRules(addedRules()).filter(
+      (r) => r.condition.regexFilter || r.condition.urlFilter,
+    );
+    expect(zenRules).toHaveLength(2);
+    for (const rule of zenRules) {
+      expect(rule.action.requestHeaders).toEqual([
+        { header: "user-agent", operation: "set", value: OPENCODE_CLI_USER_AGENT },
+      ]);
+    }
+
+    const inference = zenRules.find((r) => r.condition.regexFilter);
     // Our own calls only, like the Origin rule.
-    expect(zen?.condition.tabIds).toEqual([-1]);
-  });
+    expect(inference?.condition.tabIds).toEqual([-1]);
+    const pattern = new RegExp(inference?.condition.regexFilter ?? "");
+    for (const url of [
+      "https://opencode.ai/inference/openai/v1/chat/completions",
+      "https://opencode.ai/inference/anthropic/v1/messages",
+      "https://opencode.ai/inference/google/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+    ]) {
+      expect(pattern.test(url), url).toBe(true);
+    }
+    // Go's v2 inference bases live under /inference/go/ and keep its own UA.
+    expect(pattern.test("https://opencode.ai/inference/go/openai/v1/chat/completions")).toBe(false);
 
-  it("leaves OpenCode Go asking as itself", async () => {
-    initProviderOriginStrip();
-    await vi.waitFor(() => expect(updateSessionRules).toHaveBeenCalledOnce());
-
-    const filter = userAgentRules(addedRules()).find((r) => r.condition.urlFilter)?.condition
-      .urlFilter;
-    expect(filter).toBe("||opencode.ai/zen/v1/");
-    // The filter is a prefix of Zen's path, and Go's path is not under it.
-    expect(
-      "opencode.ai/inference/go/openai/v1/chat/completions".startsWith("opencode.ai/zen/v1/"),
-    ).toBe(false);
+    const consoleRule = zenRules.find((r) => r.condition.urlFilter);
+    expect(consoleRule?.condition.urlFilter).toBe("||opencode.ai/console/auth/");
+    // Console sign-in runs from extension pages that carry a tab id, so only the
+    // inference rule is restricted to worker requests.
+    expect(consoleRule?.condition.tabIds).toBeUndefined();
+    expect(consoleRule?.condition.resourceTypes).toEqual(["xmlhttprequest"]);
   });
 
   it("starts Antigravity on its Hub UA, which is what sign-in sends", async () => {

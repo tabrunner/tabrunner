@@ -19,29 +19,43 @@ const shimRow: ProviderConfig = {
   createdAt: 0,
 };
 
-describe("provider row migration", () => {
-  it("keeps disabled credentials saved without choosing them as the active chat provider", async () => {
-    const zen: ProviderConfig = {
-      ...shimRow,
-      id: "opencode",
-      name: "OpenCode Zen",
-      baseUrl: "https://opencode.ai/zen/v1",
-      apiKey: "oc_saved",
-    };
-    await saveProvider(zen);
-    await setActiveProvider(zen.id);
-    expect(await getActiveProvider()).toBeUndefined();
-    await saveProvider({ ...shimRow, id: "custom-1" });
-    expect((await getActiveProvider())?.id).toBe("custom-1");
-    expect(await getProvider(zen.id)).toEqual(zen);
-    expect(await getProviders()).toHaveLength(2);
-  });
+const zenRow: ProviderConfig = {
+  ...shimRow,
+  id: "opencode",
+  name: "OpenCode Zen",
+  baseUrl: "https://opencode.ai/zen/v1",
+  apiKey: "oc_saved",
+};
 
+describe("provider row migration", () => {
   it("re-points a stored Gemini shim row at the native endpoint on read", async () => {
     await saveProvider(shimRow);
     const found = (await getProviders()).find((p) => p.id === "gemini");
     expect(found?.shape).toBe("gemini");
     expect(found?.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta");
+  });
+
+  it("re-points a stored Zen row at the v2 inference host", async () => {
+    await saveProvider(zenRow);
+    await setActiveProvider(zenRow.id);
+    const found = await getProvider(zenRow.id);
+    expect(found?.baseUrl).toBe("https://opencode.ai/inference/openai/v1");
+    expect(found?.apiKey).toBe("oc_saved");
+    expect((await getActiveProvider())?.id).toBe(zenRow.id);
+  });
+
+  it("clears a saved anonymous public key from an old Zen row", async () => {
+    await saveProvider({ ...zenRow, apiKey: "public" });
+    const found = await getProvider(zenRow.id);
+    expect(found?.apiKey).toBe("");
+    expect(found?.baseUrl).toBe("https://opencode.ai/inference/openai/v1");
+    const signedIn: ProviderConfig = {
+      ...zenRow,
+      apiKey: "",
+      auth: { accessToken: "at", refreshToken: "rt", expiresAt: 0 },
+    };
+    await saveProvider(signedIn);
+    expect((await getProvider(zenRow.id))?.auth).toEqual(signedIn.auth);
   });
 
   it("leaves custom rows alone, even on a lookalike base", async () => {

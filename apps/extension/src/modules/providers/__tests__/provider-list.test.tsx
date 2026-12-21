@@ -29,74 +29,75 @@ afterEach(async () => {
   container.remove();
 });
 
-const retired: ProviderConfig = {
+const zen: ProviderConfig = {
   id: "opencode",
   name: "OpenCode Zen",
   shape: "openai",
-  baseUrl: "https://opencode.ai/zen/v1",
-  apiKey: "saved-key",
-  auth: { accessToken: "saved-token", refreshToken: "refresh", expiresAt: 1 },
+  baseUrl: "https://opencode.ai/inference/openai/v1",
+  apiKey: "",
   model: "big-pickle",
   createdAt: 0,
 };
 
-async function render(providers: ProviderConfig[]): Promise<void> {
+async function render(
+  providers: ProviderConfig[],
+  activeId: string | null = providers[0]?.id ?? null,
+): Promise<void> {
   for (const provider of providers) await saveProvider(provider);
-  useProvidersStore.setState({ providers, activeId: retired.id, loaded: true });
+  useProvidersStore.setState({ providers, activeId, loaded: true });
   await act(async () => root.render(<ProviderList />));
 }
 
-describe("disabled provider row", () => {
-  it("keeps saved credentials, offers new setup and removes only after confirmation", async () => {
-    await render([retired]);
+describe("provider list", () => {
+  it("offers sign-in for Zen without credentials and removes only after confirmation", async () => {
+    await render([zen], null);
     const row = container.querySelector("li");
     expect(row?.textContent).toContain("OpenCode Zen");
-    expect(row?.textContent).toContain("Unavailable");
-    expect(row?.textContent).not.toContain("Active");
+    expect(row?.textContent).toContain("Not signed in");
+    expect(row?.textContent).toContain("big-pickle");
     expect(
       Array.from(row?.querySelectorAll("button") ?? []).map((button) => button.textContent),
-    ).toEqual(["Choose another provider", "Remove"]);
+    ).toEqual(["Sign in", "Remove"]);
     expect(
       row?.querySelector("[data-initial-provider]")?.getAttribute("data-initial-provider"),
-    ).toBe("new");
-    expect(await getProvider(retired.id)).toEqual(retired);
+    ).toBe("opencode");
+    expect(await getProvider(zen.id)).toEqual(zen);
     const remove = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "Remove",
     );
     if (!remove) throw new Error("Missing remove action");
     await act(async () => remove.click());
-    expect(await getProvider(retired.id)).toEqual(retired);
+    expect(await getProvider(zen.id)).toEqual(zen);
     const dialog = document.querySelector('[role="alertdialog"]');
-    expect(dialog?.textContent).toContain("Jev can no longer reuse it");
-    expect(dialog?.textContent).not.toContain("add it again");
+    expect(dialog?.textContent).toContain("This is your active provider");
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "Remove",
     );
     if (!confirm) throw new Error("Missing removal confirmation");
     await act(async () => confirm.click());
-    expect(await getProvider(retired.id)).toBeUndefined();
+    expect(await getProvider(zen.id)).toBeUndefined();
   });
 
-  it("shows the supported fallback as active instead of the saved retired default", async () => {
-    const supported: ProviderConfig = {
-      ...retired,
+  it("shows connected rows before rows missing credentials and marks the active one", async () => {
+    const connected: ProviderConfig = {
+      ...zen,
       id: "openrouter",
       name: "OpenRouter",
       baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "sk-or-1",
     };
     const missing: ProviderConfig = {
-      ...supported,
+      ...zen,
       id: "custom-missing",
       name: "Needs a key",
       apiKey: "",
-      auth: undefined,
     };
-    await render([retired, supported, missing]);
+    await render([missing, connected]);
     const rows = Array.from(container.querySelectorAll("li"));
-    expect(rows[0]?.textContent).toContain("OpenRouterActive");
+    expect(rows[0]?.textContent).toContain("OpenRouter");
+    expect(rows[0]?.textContent).toContain("Connected");
     expect(rows[1]?.textContent).toContain("Needs a key");
-    expect(rows[2]?.textContent).toContain("OpenCode Zen");
-    expect(rows[2]?.textContent).not.toContain("Active");
-    expect(await getProvider(retired.id)).toEqual(retired);
+    expect(rows[1]?.textContent).toContain("No API key");
+    expect(await getProvider(connected.id)).toEqual(connected);
   });
 });
