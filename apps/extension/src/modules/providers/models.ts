@@ -268,6 +268,21 @@ export async function isKeyRejected(
 }
 
 /**
+ * Whether a failed model listing is a credential refusal a fresh sign-in or
+ * key would fix. Rate limits, missing list routes, timeouts and transport
+ * failures stay ordinary failures: retrying or a manual model id is the way
+ * forward, and the UI must not tell the person their key is wrong.
+ */
+export function isListAuthFailure(error: unknown): boolean {
+  if (!(error instanceof ProviderError)) return false;
+  if (error.kind === "auth") return true;
+  const status = error.status;
+  if (status === 401 || status === 403) return true;
+  if (!status || status === 429 || status >= 500) return false;
+  return classifyHttp(status, error.message) === "auth";
+}
+
+/**
  * Newest model wins; ties or missing timestamps keep the first entry. The
  * first is the codebase's auto convention everywhere else (the run's
  * `preset.models[0]` fallback, `resolvedModel`, the picker's auto row), and
@@ -380,11 +395,12 @@ async function resolveModelId(config: ProviderConfig): Promise<string> {
 }
 
 /**
- * The wire endpoint a gateway model actually lives on. Both Zen rows share
- * one base (`…/zen/v1`) for completions and Responses; the Anthropic Messages
- * endpoint sits one level up (`…/zen/v1/messages`), so a routed model sheds
- * the `/v1` suffix the preset carries and the adapter re-appends its own
- * `/v1/messages`. Free Zen models and unmatched ids stay on the preset's
+ * The wire endpoint a gateway model actually lives on. A route carrying its own
+ * `baseUrl` uses it verbatim (OpenCode Go's v2 Anthropic and Gemini bases). A
+ * legacy shape-only route (OpenCode Zen) keeps the old rule: Anthropic Messages
+ * sits one level up from the preset's `/v1` base, so it sheds the `/v1` suffix
+ * the preset carries and the adapter appends `/v1/messages`; other shapes stay
+ * on the preset's base. Free Zen models and unmatched ids stay on the preset's
  * default shape and base.
  */
 export function routeModel(
@@ -397,11 +413,11 @@ export function routeModel(
   const match = preset.modelRoutes.find((rule) =>
     rule.prefixes.some((prefix) => model.startsWith(prefix)),
   );
-  if (!match || match.shape === preset.shape) return undefined;
-  if (match.shape === "anthropic") {
-    return { shape: "anthropic", baseUrl: baseUrl.replace(/\/v1\/?$/, "") };
-  }
-  return { shape: match.shape, baseUrl };
+  if (!match) return undefined;
+  if (!match.baseUrl && match.shape === preset.shape) return undefined;
+  const routedBase =
+    match.baseUrl ?? (match.shape === "anthropic" ? baseUrl.replace(/\/v1\/?$/, "") : baseUrl);
+  return { shape: match.shape, baseUrl: routedBase };
 }
 
 function parseModelEntries(body: unknown, providerId?: string): ModelInfo[] {
@@ -422,7 +438,16 @@ function parseModelEntries(body: unknown, providerId?: string): ModelInfo[] {
   // accounts report false for every flag despite explicit enabled policies).
   // Models without tool-call support are dropped either way — an agent that
   // cannot call tools is not a runnable engine.
-  const kept = providerId === "github-copilot" ? filterCopilotEntries(raws) : raws;
+  //
+  // OpenCode Go's catalog carries every modality too. Its `type` and
+  // `recommended_api` metadata mark the chat entries; decision, image, speech,
+  // embedding and video rows are not runnable engines either.
+  const kept =
+    providerId === "github-copilot"
+      ? filterCopilotEntries(raws)
+      : providerId === "opencode-go"
+        ? raws.filter(isOpenCodeChatEntry)
+        : raws;
   return kept.map((record) => {
     const id = record.id as string;
     return {
@@ -432,6 +457,26 @@ function parseModelEntries(body: unknown, providerId?: string): ModelInfo[] {
       contextLength: parseContextLength(record),
     };
   });
+}
+
+const OPENCODE_CHAT_APIS = new Set([
+  "chat-completions",
+  "responses",
+  "messages",
+  "generate-content",
+  "interactions",
+]);
+
+/**
+ * Whether an OpenCode Go catalog row can be chatted with. Mirrors
+ * `@providerkit/core`'s `isOpenCodeChatEntry`: a missing type or API keeps the
+ * row, while any other modality or API is dropped.
+ */
+function isOpenCodeChatEntry(entry: Record<string, unknown>): boolean {
+  const type = typeof entry.type === "string" ? entry.type.trim() : "";
+  if (type && type !== "chat") return false;
+  const api = typeof entry.recommended_api === "string" ? entry.recommended_api.trim() : "";
+  return !api || OPENCODE_CHAT_APIS.has(api);
 }
 
 /**

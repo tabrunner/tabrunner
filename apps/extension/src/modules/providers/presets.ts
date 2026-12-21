@@ -7,6 +7,12 @@ import { i18n } from "@/i18n";
 export interface ModelRouteRule {
   prefixes: readonly string[];
   shape: ProviderShape;
+  /**
+   * The wire root for this route when it differs from the preset's own.
+   * Legacy routes without one keep the old shape-only behavior (Anthropic
+   * drops a trailing `/v1`, every other shape shares the preset's base).
+   */
+  baseUrl?: string;
 }
 
 /** Preset provider: transport data only. Models are always fetched live. */
@@ -390,17 +396,46 @@ export const PRESETS: ProviderPreset[] = [
     id: "opencode-go",
     name: "OpenCode Go",
     shape: "openai",
-    baseUrl: "https://opencode.ai/zen/go/v1",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
     apiKeyUrl: "https://opencode.ai/auth",
     sessionHeader: "x-opencode-session",
-    // OpenCode Go routes minimax- and qwen* to Anthropic Messages (except
-    // minimax-m2.7 and qwen3.5/3.6-plus, which stay on chat completions) and
-    // gpt-/grok-/muse-spark- to Responses (except grok-4.5, which stays on
-    // chat completions). First matching prefix rule wins.
+    // OpenCode Go's v2 inference bases, matching @providerkit/core and cc-proxy:
+    // chat completions on `…/go/openai/v1`, Anthropic Messages on
+    // `…/go/anthropic` (core appends `/v1/messages`), Responses on
+    // `…/go/openai/v1/responses` and Gemini on
+    // `…/go/google/v1beta/models/<id>:streamGenerateContent?alt=sse`. First
+    // matching prefix rule wins, so the chat-completion exceptions sit above
+    // their families.
     modelRoutes: [
-      { prefixes: ["minimax-m2.7", "qwen3.5-plus", "qwen3.6-plus", "grok-4.5"], shape: "openai" },
-      { prefixes: ["minimax-", "qwen"], shape: "anthropic" },
-      { prefixes: ["gpt-", "grok-", "muse-spark-"], shape: "responses" },
+      {
+        // Go's catalog serves these MiniMax ids on chat completions while the
+        // rest of the family speaks Anthropic messages.
+        prefixes: ["minimax-m2.7", "minimax-m3.1-flash", "minimax-m4"],
+        shape: "openai",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      },
+      {
+        prefixes: ["minimax-", "qwen", "claude-"],
+        shape: "anthropic",
+        baseUrl: "https://opencode.ai/inference/go/anthropic",
+      },
+      {
+        // The one Grok Go serves on chat completions; 4.6 and 4.7 stay on
+        // Responses under the `grok-` rule below.
+        prefixes: ["grok-4.5"],
+        shape: "openai",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      },
+      {
+        prefixes: ["gpt-", "grok-", "muse-", "subq-"],
+        shape: "responses",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      },
+      {
+        prefixes: ["gemini-"],
+        shape: "gemini",
+        baseUrl: "https://opencode.ai/inference/go/google/v1beta",
+      },
     ],
     color: "#404040",
     icon: "opencode",

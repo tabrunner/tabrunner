@@ -4,6 +4,7 @@ import {
   type Command,
   type PendingPlanApproval,
   type PlanApprovalOutcome,
+  type QueuedSteerItem,
 } from "@/shared/protocol";
 
 const log = createLogger("runs");
@@ -25,7 +26,7 @@ export interface ActiveRun {
   readsClosed: boolean;
   pendingReads: Set<Promise<unknown>>;
   /** Messages typed mid-run, drained by the loop at each tool boundary. */
-  injectedQueue: { id: string; text: string }[];
+  injectedQueue: QueuedSteerItem[];
   /** Spend accumulates; contextTokens is the latest turn's input size. */
   usage: { input: number; output: number; contextTokens: number; cost?: number };
   planApproval?: {

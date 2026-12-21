@@ -96,32 +96,41 @@ describe("provider names", () => {
     ]);
   });
 
-  it("routes Go families by prefix while keeping chat-completion exceptions on OpenAI shape", () => {
+  it("routes Go families across the v2 inference bases", () => {
     const go = PRESETS.find((p) => p.id === "opencode-go");
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "muse-spark-1.3-contributor")).toEqual({
+    expect(go?.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
+    const base = "https://opencode.ai/inference/go/openai/v1";
+    expect(routeModel(go, base, "muse-spark-1.3-contributor")).toEqual({
       shape: "responses",
-      baseUrl: "https://opencode.ai/zen/go/v1",
+      baseUrl: base,
     });
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "grok-4.7")).toEqual({
-      shape: "responses",
-      baseUrl: "https://opencode.ai/zen/go/v1",
-    });
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "gpt-6-luna")).toEqual({
-      shape: "responses",
-      baseUrl: "https://opencode.ai/zen/go/v1",
-    });
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "qwen3.8-max")).toEqual({
+    expect(routeModel(go, base, "subq-1")).toEqual({ shape: "responses", baseUrl: base });
+    expect(routeModel(go, base, "grok-4.7")).toEqual({ shape: "responses", baseUrl: base });
+    expect(routeModel(go, base, "gpt-6-luna")).toEqual({ shape: "responses", baseUrl: base });
+    expect(routeModel(go, base, "qwen3.8-max")).toEqual({
       shape: "anthropic",
-      baseUrl: "https://opencode.ai/zen/go",
+      baseUrl: "https://opencode.ai/inference/go/anthropic",
     });
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "minimax-m3")).toEqual({
+    expect(routeModel(go, base, "qwen3.5-plus")).toEqual({
       shape: "anthropic",
-      baseUrl: "https://opencode.ai/zen/go",
+      baseUrl: "https://opencode.ai/inference/go/anthropic",
     });
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "grok-4.5")).toBeUndefined();
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "minimax-m2.7")).toBeUndefined();
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "qwen3.5-plus")).toBeUndefined();
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "qwen3.6-plus")).toBeUndefined();
-    expect(routeModel(go, "https://opencode.ai/zen/go/v1", "mimo-v2.6-flash")).toBeUndefined();
+    expect(routeModel(go, base, "claude-sonnet-5-5")).toEqual({
+      shape: "anthropic",
+      baseUrl: "https://opencode.ai/inference/go/anthropic",
+    });
+    expect(routeModel(go, base, "minimax-m3")).toEqual({
+      shape: "anthropic",
+      baseUrl: "https://opencode.ai/inference/go/anthropic",
+    });
+    expect(routeModel(go, base, "gemini-3.8-flash")).toEqual({
+      shape: "gemini",
+      baseUrl: "https://opencode.ai/inference/go/google/v1beta",
+    });
+    for (const model of ["minimax-m2.7", "minimax-m3.1-flash", "minimax-m4", "grok-4.5"]) {
+      expect(routeModel(go, base, model), model).toEqual({ shape: "openai", baseUrl: base });
+    }
+    expect(routeModel(go, base, "mimo-v2.6-flash")).toBeUndefined();
+    expect(routeModel(go, base, "glm-5.3")).toBeUndefined();
   });
 });

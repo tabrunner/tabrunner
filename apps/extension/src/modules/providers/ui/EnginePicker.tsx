@@ -10,6 +10,7 @@ import { UsageSection } from "./UsageSection";
 import {
   effectiveEffort,
   effortLevels,
+  isListAuthFailure,
   knownModels,
   listStoredModels,
   modelsTarget,
@@ -17,11 +18,12 @@ import {
   readModelsCache,
 } from "../models";
 import { providerDisplayName } from "../presets";
-import { isChatProviderSupported } from "../status";
+import { canSignIn, isChatProviderSupported, isOAuthProvider } from "../status";
 import { usesZenFreeAccess } from "../zen";
 import { supportsUsage } from "../usage";
 import { EFFORT_LABEL_KEYS, isEffort } from "../types";
 import type { ConversationEngine, ModelInfo, ProviderConfig } from "../types";
+import { splitErrorDetail } from "@/modules/conversation/error-detail";
 import { Popover } from "@/components/Popover";
 import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
@@ -70,6 +72,8 @@ interface ModelsResult {
   attempt: number;
   models: ModelInfo[];
   error: string | null;
+  /** The endpoint refused the credential — a fresh sign-in or key is the fix. */
+  authFailure: boolean;
 }
 
 /** Fetches the endpoint's live model list; identity-keyed on the connection. */
@@ -89,7 +93,7 @@ function useModels(provider: ProviderConfig | null) {
     listStoredModels(provider)
       .then((models) => {
         if (cancelled) return;
-        setFetched({ key, attempt, models, error: null });
+        setFetched({ key, attempt, models, error: null, authFailure: false });
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -98,6 +102,7 @@ function useModels(provider: ProviderConfig | null) {
           attempt,
           models: readModelsCache(target) ?? [],
           error: error instanceof Error ? error.message : String(error),
+          authFailure: isListAuthFailure(error),
         });
       });
     return () => {
@@ -115,13 +120,14 @@ function useModels(provider: ProviderConfig | null) {
     key && fetched?.key === key
       ? fetched
       : key && cached
-        ? { key, attempt: 0, models: cached, error: null }
+        ? { key, attempt: 0, models: cached, error: null, authFailure: false }
         : null;
   const loading = key !== null && (current === null || current.attempt !== attempt);
   return {
     models: current?.models ?? [],
     loading,
     error: loading ? null : (current?.error ?? null),
+    authFailure: loading ? false : (current?.authFailure ?? false),
     retry,
   };
 }
@@ -215,21 +221,49 @@ function ProviderTabs({
   );
 }
 
+/**
+ * The actual failure behind a list error: the readable summary and, when the
+ * body was JSON, the raw payload behind a disclosure.
+ */
+function FailureDetail({ error }: { error: string }) {
+  const { t } = useTranslation();
+  const split = splitErrorDetail(error);
+  return (
+    <>
+      <p className="break-words">{split.summary}</p>
+      {split.detail && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[11px] underline underline-offset-2">
+            {t("chat.details")}
+          </summary>
+          <pre className="mt-1 max-h-32 overflow-auto rounded bg-neutral-100 p-1.5 font-mono text-[10px] break-all whitespace-pre-wrap dark:bg-neutral-800">
+            {split.detail}
+          </pre>
+        </details>
+      )}
+    </>
+  );
+}
+
 /** The active provider's models — the popover's body, and its only fetch. */
 function ModelList({
   provider,
   models,
   loading,
   error,
+  authFailure,
   onPick,
   onRetry,
+  onReauth,
 }: {
   provider: ProviderConfig;
   models: ModelInfo[];
   loading: boolean;
   error: string | null;
+  authFailure: boolean;
   onPick: (model: string | undefined) => void;
   onRetry: () => void;
+  onReauth: () => void;
 }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState("");
@@ -243,6 +277,15 @@ function ModelList({
     provider.id === "chatgpt" || provider.id === "antigravity" || usesZenFreeAccess(provider);
   const listed: ModelInfo[] = models;
   const autoTarget = pickLatestModel(listed);
+  const authAction = canSignIn(provider.id)
+    ? t(provider.auth ? "providerForm.signInAgain" : "providerList.signIn")
+    : t("modelPicker.enterNewKey");
+  const authMessage = t(
+    provider.auth || isOAuthProvider(provider.id)
+      ? "modelPicker.authFailedAccount"
+      : "modelPicker.authFailedKey",
+    { name: providerDisplayName(provider) },
+  );
 
   if (listed.length === 0) {
     if (loading) {
@@ -255,12 +298,22 @@ function ModelList({
     if (requiresList) {
       return (
         <div className="flex flex-col gap-2 px-2 py-1 text-xs text-neutral-600 dark:text-neutral-300">
-          <p role={error ? "alert" : "status"}>
-            {t(error ? "enginePicker.listFailed" : "enginePicker.listEmpty")}
-          </p>
-          <Button variant="outline" size="sm" className="self-start" onClick={onRetry}>
-            {t("enginePicker.refreshModels")}
-          </Button>
+          <div role={error ? "alert" : "status"} className="flex flex-col gap-1">
+            {!error && <p>{t("enginePicker.listEmpty")}</p>}
+            {error && authFailure && <p className="font-medium">{authMessage}</p>}
+            {error && !authFailure && <p>{t("enginePicker.listFailed")}</p>}
+            {error && <FailureDetail error={error} />}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {error && authFailure && (
+              <Button size="sm" className="self-start" onClick={onReauth}>
+                {authAction}
+              </Button>
+            )}
+            <Button variant="outline" size="sm" className="self-start" onClick={onRetry}>
+              {t("enginePicker.refreshModels")}
+            </Button>
+          </div>
         </div>
       );
     }
@@ -273,12 +326,31 @@ function ModelList({
           onPick(manualModel.trim() || undefined);
         }}
       >
-        <p
+        <div
           role={error ? "alert" : "status"}
-          className="px-1 text-xs text-neutral-600 dark:text-neutral-300"
+          className="flex flex-col gap-1 px-1 text-xs text-neutral-600 dark:text-neutral-300"
         >
-          {t(error ? "modelPicker.noModelListHint" : "enginePicker.listEmpty")}
-        </p>
+          {!error && <p>{t("enginePicker.listEmpty")}</p>}
+          {error && authFailure && (
+            <>
+              <p className="font-medium">{authMessage}</p>
+              <FailureDetail error={error} />
+            </>
+          )}
+          {error && !authFailure && (
+            <>
+              <FailureDetail error={error} />
+              <p className="text-neutral-500 dark:text-neutral-400">
+                {t("modelPicker.noModelListHint")}
+              </p>
+            </>
+          )}
+        </div>
+        {error && authFailure && (
+          <Button type="button" size="sm" className="self-start" onClick={onReauth}>
+            {authAction}
+          </Button>
+        )}
         <div className="flex items-center gap-1.5">
           <TextField
             size="sm"
@@ -335,9 +407,25 @@ function ModelList({
         />
       )}
       {error && (
-        <p role="alert" className="px-2 py-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-          {t("enginePicker.listFallback")}
-        </p>
+        <div
+          role="alert"
+          className="flex flex-col gap-1 px-2 py-1 text-[11px] text-neutral-500 dark:text-neutral-400"
+        >
+          {authFailure ? (
+            <>
+              <p className="font-medium">{authMessage}</p>
+              <FailureDetail error={error} />
+              <Button type="button" size="sm" className="self-start" onClick={onReauth}>
+                {authAction}
+              </Button>
+            </>
+          ) : (
+            <>
+              <p>{t("enginePicker.listFallback")}</p>
+              <FailureDetail error={error} />
+            </>
+          )}
+        </div>
       )}
 
       {/* The rows scroll inside their own band — about ten rows — so the
@@ -424,6 +512,7 @@ export function EnginePicker({
    */
   const alt = useRef(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
   const supported = active ? isChatProviderSupported(active) : false;
   const selectable = providers.filter(isChatProviderSupported);
   const listing = useModels(supported && active ? active : null);
@@ -520,6 +609,10 @@ export function EnginePicker({
                 {...listing}
                 onPick={pick}
                 onRetry={listing.retry}
+                onReauth={() => {
+                  setOpen(false);
+                  setReauthOpen(true);
+                }}
               />
             ) : (
               <p role="status" className="px-2 py-1 text-xs text-neutral-600 dark:text-neutral-300">
@@ -589,6 +682,17 @@ export function EnginePicker({
         open={addOpen}
         onOpenChange={setAddOpen}
         onSaved={(id) => onPick({ providerId: id }, false)}
+      />
+      {/* Re-authenticating the current provider reuses the same edit form:
+          OAuth sign-in for subscription rows, a new key for keyed ones. */}
+      <AddProviderDialog
+        open={reauthOpen}
+        onOpenChange={setReauthOpen}
+        initialProvider={active}
+        onSaved={() => {
+          setReauthOpen(false);
+          listing.retry();
+        }}
       />
     </>
   );

@@ -21,11 +21,15 @@ export async function getProvider(id: string): Promise<ProviderConfig | undefine
  * OpenAI-compatible shim to the native endpoint (thought signatures only
  * survive there), so a stored shim row is re-pointed instead of left
  * spinning on textless turns. Custom rows are never touched — only the
- * preset's own id plus its old base trigger this.
+ * preset's own id plus its old base trigger this. OpenCode Go moved from
+ * `/zen/go/v1` to OpenCode's v2 inference bases; its default base follows.
  */
 function migrateProviderRow(p: ProviderConfig): ProviderConfig {
   if (p.id === "gemini" && p.baseUrl.endsWith("/v1beta/openai")) {
     return { ...p, shape: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta" };
+  }
+  if (p.id === "opencode-go" && p.baseUrl.replace(/\/+$/, "") === "https://opencode.ai/zen/go/v1") {
+    return { ...p, baseUrl: "https://opencode.ai/inference/go/openai/v1" };
   }
   return p;
 }

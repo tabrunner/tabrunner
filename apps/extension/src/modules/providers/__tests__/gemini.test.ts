@@ -2,7 +2,7 @@ import { ANTIGRAVITY_USER_AGENT } from "@providerkit/core";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import type { AuthFlow, Credential } from "@providerkit/core/auth";
 import { createProvider, toCoreMessages } from "../factory";
-import { listModels } from "../models";
+import { listModels, resolveProviderModel } from "../models";
 import { saveProvider } from "../storage";
 import {
   ProviderError,
@@ -134,6 +134,42 @@ describe("gemini bridge stream", () => {
     expect(toolUse).toMatchObject({ id: "1", name: "snapshot", thoughtSignature: "sig1" });
     expect(deltas).toContainEqual({ type: "finish", reason: "tool_use" });
     expect(deltas[deltas.length - 1]).toEqual({ type: "done" });
+  });
+
+  it("routes OpenCode Go Gemini onto its v2 Google base with the session header", async () => {
+    const resolved = await resolveProviderModel({
+      id: "opencode-go",
+      name: "OpenCode Go",
+      shape: "openai",
+      baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      apiKey: "go-key",
+      model: "gemini-3.8-flash",
+      createdAt: 0,
+    });
+    expect(resolved.shape).toBe("gemini");
+    expect(resolved.baseUrl).toBe("https://opencode.ai/inference/go/google/v1beta");
+    const spy = stubStream(
+      200,
+      nativeStream([
+        {
+          candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }],
+        },
+      ]),
+    );
+    for await (const d of createProvider({ ...resolved, sessionId: "conv-1" }).stream(
+      [{ role: "user", content: "hi" }],
+      [],
+      new AbortController().signal,
+    )) {
+      void d;
+    }
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url).toBe(
+      "https://opencode.ai/inference/go/google/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+    );
+    expect((init?.headers as Record<string, string> | undefined)?.["x-opencode-session"]).toBe(
+      "conv-1",
+    );
   });
 
   it("maps Gemini safety stops to content_filter and retries OTHER as overload", async () => {

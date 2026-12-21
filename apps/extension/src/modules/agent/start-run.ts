@@ -632,7 +632,13 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         drainNotices: () => notices.splice(0, notices.length),
         signal: run.controller.signal,
         callbacks: {
-          onInjected: (id, text) => emit({ type: "injected", id, text }),
+          onInjected: (id, text, images) =>
+            emit({
+              type: "injected",
+              id,
+              text,
+              ...(images?.length ? { images } : {}),
+            }),
           // A refusal is the only hard number any endpoint gives us about its
           // window — persisted so the NEXT run on this model starts knowing it.
           onContextLimit: (observed) => {

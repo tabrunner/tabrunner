@@ -50,4 +50,19 @@ describe("provider row migration", () => {
     expect(found?.shape).toBe("openai");
     expect(found?.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta/openai");
   });
+
+  it("re-points a stored OpenCode Go row at the v2 inference base on read", async () => {
+    const go: ProviderConfig = {
+      ...shimRow,
+      id: "opencode-go",
+      name: "OpenCode Go",
+      baseUrl: "https://opencode.ai/zen/go/v1",
+      apiKey: "sk-go",
+    };
+    await saveProvider(go);
+    expect(await getProvider("opencode-go")).toEqual({
+      ...go,
+      baseUrl: "https://opencode.ai/inference/go/openai/v1",
+    });
+  });
 });

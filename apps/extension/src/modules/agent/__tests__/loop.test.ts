@@ -99,6 +99,37 @@ describe("runAgentLoop mid-run queue", () => {
     expect(sawSteer).toBe(true);
   });
 
+  it("delivers a queued image with its steer text", async () => {
+    const images = ["data:image/jpeg;base64,AAAA"];
+    const queue = [{ id: "m1", text: "see [Image #1]", images }];
+    const injected: (string | undefined)[] = [];
+    let calls = 0;
+    let steer: ChatMessage | undefined;
+    const provider: ChatProvider = {
+      async *stream(messages) {
+        calls++;
+        if (calls === 2) {
+          steer = messages.findLast((m) => m.role === "user" && m.content === "see [Image #1]");
+          yield { type: "tool_use", id: "d1", name: "done", args: { summary: "ok" } };
+        } else {
+          yield { type: "tool_use", id: `c${calls}`, name: "snapshot", args: {} };
+        }
+        yield { type: "done" };
+      },
+    };
+    await runAgentLoop({
+      provider,
+      driver,
+      task: "do it",
+      signal: new AbortController().signal,
+      drainInjected: () => queue.splice(0, queue.length),
+      callbacks: { onInjected: (_id, _text, imgs) => injected.push(imgs?.[0]) },
+    });
+
+    expect(steer?.images).toEqual(images);
+    expect(injected).toEqual(images);
+  });
+
   it("a run's own notice reaches the model without a user bubble behind it", async () => {
     // The page a schedule run had to put back under itself: the model has to
     // hear it (it may be one step from repeating an action that already

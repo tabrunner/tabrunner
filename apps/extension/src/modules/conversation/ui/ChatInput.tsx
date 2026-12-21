@@ -115,7 +115,7 @@ export function ChatInput() {
   // over the composer naming a rule that had already lifted. Adjusted during
   // render like the slash menu's state below, not in an effect — the render
   // that lifts the gate is the one that must not draw the message.
-  if (!steering && attachError !== null) setAttachError(null);
+  if (!parkedAtPlan && attachError !== null) setAttachError(null);
   // Composer sub-state lives in the store alongside the draft: the draft itself
   // has store-side writers (recalls, conversation resets), and those must reset
   // the collapse state too — two copies would drift.
@@ -241,17 +241,17 @@ export function ChatInput() {
   /**
    * Pasted images become a "[Image #N]" token in the text plus a thumbnail.
    * The token is the handle: it lets you write "click the button in [Image #1]",
-   * and deleting it drops the image from the send. Queued mid-run messages are
-   * text-only, so pastes while running are explained, not swallowed.
+   * and deleting it drops the image from the send. At the plan gate only text
+   * can answer, so a paste there is explained instead of swallowed; mid-run
+   * images queue with their text.
    */
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (planAnswerPending) return;
     const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
     if (files.length > 0) {
       e.preventDefault();
-      if (steering) {
-        // At the plan gate "queue the text" doesn't exist — point at what does.
-        setAttachError(t(parkedAtPlan ? "chat.planNoImages" : "chat.queueNoImages"));
+      if (parkedAtPlan) {
+        setAttachError(t("chat.planNoImages"));
         return;
       }
       setAttachError(null);
@@ -259,6 +259,9 @@ export function ChatInput() {
       imageCount.current = Math.max(
         imageCount.current,
         ...attachments.map((a) => Number(a.token.match(/\d+/)?.[0] ?? 0)),
+        ...queued.flatMap((q) =>
+          [...q.text.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1] ?? 0)),
+        ),
       );
       try {
         // Tokens number in paste order (assigned before the first await); the
@@ -365,13 +368,13 @@ export function ChatInput() {
       // Keep the draft and any collapsed pastes until this request is acknowledged.
       return;
     }
+    // Only images whose token survived in the text are sent — deleting the
+    // reference is how you take an image back out.
+    const images = attachments.filter((a) => task.includes(a.token)).map((a) => a.dataUrl);
     if (steering) {
       // Inserted between the next tool batches, never mid-stream.
-      queueMessage(task);
+      queueMessage(task, images);
     } else {
-      // Only images whose token survived in the text are sent — deleting the
-      // reference is how you take an image back out.
-      const images = attachments.filter((a) => task.includes(a.token)).map((a) => a.dataUrl);
       sendTask(task, images);
     }
     resetComposer();

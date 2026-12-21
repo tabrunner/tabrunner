@@ -96,7 +96,9 @@ describe("user agent stamping", () => {
       .urlFilter;
     expect(filter).toBe("||opencode.ai/zen/v1/");
     // The filter is a prefix of Zen's path, and Go's path is not under it.
-    expect("opencode.ai/zen/go/v1/chat/completions".startsWith("opencode.ai/zen/v1/")).toBe(false);
+    expect(
+      "opencode.ai/inference/go/openai/v1/chat/completions".startsWith("opencode.ai/zen/v1/"),
+    ).toBe(false);
   });
 
   it("starts Antigravity on its Hub UA, which is what sign-in sends", async () => {

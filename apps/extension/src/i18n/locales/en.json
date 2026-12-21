@@ -576,6 +576,9 @@
     "useModel": "Use",
     "freeTextPlaceholder": "Enter a model ID",
     "noModelListHint": "Could not load a model list from this endpoint. Try Refresh models, or enter a model ID below.",
+    "authFailedKey": "{{name}} didn't accept the saved key. Enter a new key to load its models.",
+    "authFailedAccount": "{{name}} didn't accept the saved account. Sign in again to load its models.",
+    "enterNewKey": "Enter a new key",
     "effortHint": "Reasoning effort for the next task. If the provider does not support the level you pick, its error appears in chat.",
     "effortUnavailable": "Not available on this model",
     "effort": {
@@ -695,7 +698,6 @@
     "queuedSteer": "Waiting to send",
     "queuedSteerPosition": "Waiting to send · #{{position}}",
     "unqueueAria": "Drop queued message",
-    "queueNoImages": "Images cannot be added to a running task. Queue the text now and paste the image with the next task.",
     "pasteToken": "Pasted {{count}} lines",
     "pasteHint": "Long pasted text appears as a note to keep the text field tidy. The full text is still sent. Backspace deletes it.",
     "restrictedPageHint": "Chrome blocks extensions on this page. Your task will run in its own tab.",

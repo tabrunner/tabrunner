@@ -39,6 +39,7 @@ import type {
   PlanApprovalOutcome,
   PlanApprovalPayload,
   PlanPayload,
+  QueuedSteerItem,
 } from "@/shared/protocol";
 import { createLogger, truncate } from "@/lib/logger";
 import { abortable } from "@/lib/race";
@@ -154,7 +155,7 @@ export interface LoopCallbacks {
   onPlan?: (plan: PlanPayload) => void;
   onApprovedPlanChange?: (steps: string[] | null, deferred?: number[]) => void;
   onPlanApproval?: (ask: PlanApprovalPayload) => Promise<PlanApprovalOutcome>;
-  onInjected?: (id: string, text: string) => void;
+  onInjected?: (id: string, text: string, images?: string[]) => void;
   onUsage?: (usage: UsageTick) => void;
   onContextLimit?: (observedInput: number) => void;
   onError?: (message: string, kind?: ErrorKind) => void;
@@ -186,7 +187,7 @@ export interface LoopOptions {
   standingPlan?: string[];
   standingDeferred?: number[];
   contextWindow?: number;
-  drainInjected?: () => { id: string; text: string }[];
+  drainInjected?: () => QueuedSteerItem[];
   drainNotices?: () => string[];
   maxSteps?: number;
   modelId?: string;
@@ -305,12 +306,12 @@ function withTabRunnerRetry(
 
 /** Steering inbox over TabRunner's run-slot queues, polling between turns with recall. */
 function createRunSlotInbox(opts: {
-  drainInjected?: () => { id: string; text: string }[];
+  drainInjected?: () => QueuedSteerItem[];
   drainNotices?: () => string[];
   hasCompletedTurn: () => boolean;
-  onSteerAccepted: (id: string, text: string) => void;
+  onSteerAccepted: (id: string, text: string, images?: string[]) => void;
 }): InputInbox {
-  const buffered = new Map<string, { id: string; text: string; isNotice: boolean }>();
+  const buffered = new Map<string, QueuedSteerItem & { isNotice: boolean }>();
   const delivered = new Set<string>();
   const consumed = new Set<string>();
   let noticeSeq = 0;
@@ -327,16 +328,31 @@ function createRunSlotInbox(opts: {
       }
       for (const item of opts.drainInjected?.() ?? []) {
         if (!item.text.trim() || buffered.has(item.id) || consumed.has(item.id)) continue;
-        buffered.set(item.id, { id: item.id, text: item.text, isNotice: false });
+        buffered.set(item.id, {
+          id: item.id,
+          text: item.text,
+          ...(item.images?.length ? { images: item.images } : {}),
+          isNotice: false,
+        });
       }
       const out: QueuedInput[] = [];
       let bytes = 0;
       for (const entry of buffered.values()) {
         if (consumed.has(entry.id)) continue;
-        const size = entry.id.length + entry.text.length + 32;
+        const imageBytes = (entry.images ?? []).reduce((sum, img) => sum + img.length + 64, 0);
+        const size = entry.id.length + entry.text.length + imageBytes + 32;
         if (out.length >= limit.count || bytes + size > limit.bytes) break;
         bytes += size;
-        out.push({ id: entry.id, content: entry.text });
+        const imageParts = (entry.images ?? [])
+          .map(toImagePart)
+          .filter((p): p is ImagePart => p !== undefined);
+        out.push({
+          id: entry.id,
+          content:
+            imageParts.length > 0
+              ? [{ type: "text", text: entry.text }, ...imageParts]
+              : entry.text,
+        });
       }
       return out;
     },
@@ -349,7 +365,7 @@ function createRunSlotInbox(opts: {
           delivered.add(receipt.id);
           if (!entry.isNotice) {
             log.info("injected mid-run message:", truncate(entry.text, 120));
-            opts.onSteerAccepted(entry.id, entry.text);
+            opts.onSteerAccepted(entry.id, entry.text, entry.images);
           }
         }
         if (receipt.status === "consumed") {
@@ -717,9 +733,9 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           drainInjected,
           drainNotices,
           hasCompletedTurn: () => completedTurns > 0,
-          onSteerAccepted: (id, text) => {
+          onSteerAccepted: (id, text, images) => {
             pendingAnswer = "";
-            callbacks.onInjected?.(id, text);
+            callbacks.onInjected?.(id, text, images);
             steeredSincePlan = true;
           },
         })
