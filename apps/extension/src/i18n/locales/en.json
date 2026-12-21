@@ -1232,7 +1232,6 @@
     "planRejected": "Plan canceled. TabRunner stopped here.",
     "stepDeclined": "You declined this action. TabRunner didn't carry it out.",
     "stepDeclinedModel": "The user declined this action, so it did not run. Never retry it or look for another way to do the same thing. {{note}}Say what was left undone with `done`, or ask what they want instead with `ask_user`.",
-    "planGate": "Blocked. A plan comes first.",
     "planGateModel": "Blocked: no plan has been posted yet. Call the plan tool with your intended steps first. No page action runs before that, and the user may have to approve the plan.",
     "memoryEmpty": "There is nothing to remember. Pass the fact as a sentence.",
     "skillLoaded": "Loaded skill \"{{name}}\"",

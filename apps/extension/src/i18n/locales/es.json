@@ -1232,7 +1232,6 @@
     "planRejected": "Plan cancelado. TabRunner se ha detenido.",
     "stepDeclined": "Rechazaste la acción. TabRunner no la ha realizado.",
     "stepDeclinedModel": "The user declined this action, so it did not run. Never retry it or look for another way to do the same thing. {{note}}Say what was left undone with `done`, or ask what they want instead with `ask_user`.",
-    "planGate": "Bloqueado. Primero va el plan.",
     "planGateModel": "Bloqueado: todavía no has publicado ningún plan. Llama primero a la herramienta plan con los pasos que pretendes dar. Ninguna acción en la página se ejecuta antes, y puede que el usuario tenga que aprobar el plan.",
     "memoryEmpty": "No hay nada que memorizar. Envía el dato como una frase.",
     "skillLoaded": "Habilidad \"{{name}}\" cargada",

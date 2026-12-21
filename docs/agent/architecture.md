@@ -181,8 +181,9 @@ it is how the agent reaches the page it must read first, which for a run startin
 on the tab it's driving is the normal opening move. A turn's calls run with `plan`
 hoisted first (`runFirst`). Models routinely batch the plan with the step it opens with,
 and in wire order that step would bounce off the gate its own approval was about to open.
-A bounced call gets a step row with a `detail`, so the red ✗ opens like every other row
-instead of dead-ending on "Blocked".
+A bounced call draws nothing in the chat. Nothing ran, the model plans next, and the
+refusal is an instruction written for the model, so a red row only made people decode a
+note that was never theirs. The warn log keeps it for diagnosis.
 
 **A turn's calls are a batch, and the loop stops it at whatever invalidates the rest.**
 The model wrote them all against one page state, so the calls behind a failed action were

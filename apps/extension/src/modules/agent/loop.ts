@@ -830,15 +830,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       if (revising && STEP_TOOLS.has(name)) return { refuse: i18n.t("plan.revisionNote") };
       if (isGatedTool(name) && !approvedPlan) {
         log.warn(`tool ${name} blocked - no approved plan yet`, args);
-        const detail = i18n.t("errors.planGateModel");
-        callbacks.onStep?.({
-          tool: name,
-          summary: i18n.t("errors.planGate"),
-          ok: false,
-          args,
-          detail,
-        });
-        return { refuse: JSON.stringify({ error: detail }) };
+        return { refuse: JSON.stringify({ error: i18n.t("errors.planGateModel") }) };
       }
 
       if (panel && approvedPlan) {
