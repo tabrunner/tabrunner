@@ -695,7 +695,6 @@
     "queuedSteer": "Waiting to send",
     "queuedSteerPosition": "Waiting to send · #{{position}}",
     "unqueueAria": "Drop queued message",
-    "queueNoImages": "Images cannot be added to a running task. Queue the text now and paste the image with the next task.",
     "pasteToken": "Pasted {{count}} lines",
     "pasteHint": "Long pasted text appears as a note to keep the text field tidy. The full text is still sent. Backspace deletes it.",
     "restrictedPageHint": "Chrome blocks extensions on this page. Your task will run in its own tab.",

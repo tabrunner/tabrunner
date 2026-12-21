@@ -319,7 +319,11 @@ export default defineBackground(() => {
           // Only meaningful mid-run; the panel routes idle-time input to `run`.
           const run = getRunById(msg.runId);
           if (run?.owner === "panel") {
-            run.injectedQueue.push({ id: msg.id, text: msg.text });
+            run.injectedQueue.push({
+              id: msg.id,
+              text: msg.text,
+              ...(msg.images?.length ? { images: msg.images } : {}),
+            });
             sendSteers(run);
           }
           break;

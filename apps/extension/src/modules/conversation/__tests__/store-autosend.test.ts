@@ -173,6 +173,37 @@ describe("stop auto-sends the queue", () => {
     expect(await runModePref.get()).toBe("background");
   });
 
+  it("records queued images on the inject command and sends them with the redirect", async () => {
+    const s = useConversationStore.getState();
+    s.connect();
+    await s.sendTask("original task");
+    const conversationId = useConversationStore.getState().activeId;
+    const firstRunId = useConversationStore.getState().activeRunId;
+    const images = ["data:image/jpeg;base64,zzz"];
+
+    s.queueMessage("look [Image #1]", images);
+    expect(port.fake.postMessage).toHaveBeenLastCalledWith({
+      type: "inject",
+      runId: firstRunId,
+      id: expect.any(String),
+      text: "look [Image #1]",
+      images,
+    });
+
+    s.stop();
+    port.fireMessage({ type: "done" });
+
+    await vi.waitFor(() =>
+      expect(port.fake.postMessage).toHaveBeenLastCalledWith({
+        type: "run",
+        runId: expect.any(String),
+        conversationId,
+        task: "look [Image #1]",
+        images,
+      }),
+    );
+  });
+
   it("preserves the pending text across a second stop", async () => {
     const s = useConversationStore.getState();
     s.connect();

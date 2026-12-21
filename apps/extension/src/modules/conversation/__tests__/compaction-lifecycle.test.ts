@@ -178,7 +178,7 @@ describe("/compact typed while a run works", () => {
     useConversationStore.setState({ status: "running" });
     typeCompact();
     // The composer's Stop with a queued line: the halt is a handoff, not an end.
-    useConversationStore.setState({ pendingSend: "and the fourth listing too" });
+    useConversationStore.setState({ pendingSend: { text: "and the fourth listing too" } });
 
     port.fireMessage({ type: "done" });
     await settled();

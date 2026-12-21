@@ -305,7 +305,15 @@ export class TranscriptWriter {
         this.flushReasoning();
         this.flushStreaming();
         this.lastAssistant = undefined;
-        this.append(makeMsg("user", text));
+        this.append(
+          makeMsg(
+            "user",
+            text,
+            event.type === "injected" && event.images?.length
+              ? { images: event.images }
+              : undefined,
+          ),
+        );
         break;
       }
 

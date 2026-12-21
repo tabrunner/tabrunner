@@ -42,7 +42,7 @@ export type Command =
    * Message typed while a run is in flight — the loop inserts it between tool
    * batches, so the model sees it in order without interrupting the run.
    */
-  | { type: "inject"; runId: string; id: string; text: string }
+  | ({ type: "inject"; runId: string } & QueuedSteerItem)
   /** The user edited or dropped a queued message before it was consumed. */
   | { type: "unqueue"; runId: string; id: string }
   /** Cancel a run still waiting in the serial run queue (not the active one). */
@@ -252,6 +252,14 @@ export interface ArtifactPayload {
   sites: string[];
 }
 
+/** A message typed mid-run, waiting for the next tool boundary — its text and
+ *  the same data-URL images a run carries. */
+export interface QueuedSteerItem {
+  id: string;
+  text: string;
+  images?: string[];
+}
+
 export type Event =
   /**
    * The resolved engine for this run — the concrete model id ("auto" is
@@ -284,7 +292,7 @@ export type Event =
   /** Answered somewhere — every panel showing the thread disarms its card. */
   | { type: "elicitation_done"; requestId: string }
   /** A queued message was inserted into the conversation at a tool boundary */
-  | { type: "injected"; id: string; text: string }
+  | ({ type: "injected" } & QueuedSteerItem)
   /**
    * The steering messages still waiting at a tool boundary, answered on
    * `query_run`. The queue lives in the worker, but its cards live in the
@@ -292,7 +300,7 @@ export type Event =
    * them while the worker still delivers every one, leaving the user with a
    * committed message they can no longer take back.
    */
-  | { type: "queued_steers"; items: { id: string; text: string }[] }
+  | { type: "queued_steers"; items: QueuedSteerItem[] }
   /** The submitted run is waiting in the serial queue — position is 1-based. */
   | { type: "run_queued"; id: string; position: number }
   /**

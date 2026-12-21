@@ -9,6 +9,7 @@ import type {
   PanelMessage,
   ElicitationAsk,
   PendingPlanApproval,
+  QueuedSteerItem,
 } from "@/shared/protocol";
 import { PORT_NAME, validDeferredSteps } from "@/shared/protocol";
 import type { Message, AgentStatus } from "../types";
@@ -145,9 +146,9 @@ export interface ConversationState extends ComposerDraft {
    *  run auto-closes the panel on. */
   planApproved: boolean;
   /** Messages typed mid-run, waiting for the next tool boundary. */
-  queued: { id: string; text: string }[];
-  /** Joined queued text waiting to auto-run once the current run fully unwinds (a stop redirect). */
-  pendingSend: string | null;
+  queued: QueuedSteerItem[];
+  /** Queued text (with its images) waiting to auto-run once the current run fully unwinds (a stop redirect). */
+  pendingSend: { text: string; images?: string[] } | null;
   /** The tab the current run is driving; null when idle. */
   drivingTab: DrivingPayload | null;
   /** An external client working in the browser (a bridge run or direct session) */
@@ -193,7 +194,7 @@ export interface ConversationState extends ComposerDraft {
   deferCommand: (name: string, run: () => void) => void;
   /** Drop the parked command — the card's ×. */
   cancelDeferred: () => void;
-  queueMessage: (text: string) => void;
+  queueMessage: (text: string, images?: string[]) => void;
   unqueueMessage: (id: string) => void;
   cancelQueuedRun: () => void;
   /** ↑-arrow recall: the whole queue comes back to the composer as one draft. */
@@ -631,13 +632,31 @@ export const useConversationStore = create<ConversationState>((set, get) => {
     return [draft, text].filter(Boolean).join("\n");
   };
 
+  /** Rebuild composer attachments from the [Image #N] tokens still in a
+   *  queued message — the message's images ride in paste order, so sorting
+   *  the surviving tokens by number pairs each one back with its picture. */
+  const queuedAttachments = (text: string, images: string[] | undefined): Attachment[] => {
+    if (!images?.length) return [];
+    const tokens = [...new Set(text.match(/\[Image #\d+\]/g) ?? [])].sort((a, b) => {
+      const aNum = Number(a.match(/\d+/)?.[0] ?? 0);
+      const bNum = Number(b.match(/\d+/)?.[0] ?? 0);
+      return aNum - bNum;
+    });
+    return tokens.flatMap((token, i) => {
+      const dataUrl = images[i];
+      return dataUrl ? [{ token, dataUrl }] : [];
+    });
+  };
+
   /** Unconsumed queue returns to the composer — an ending run must not eat typed text. */
   const recallQueue = () => {
     const q = get().queued;
     if (q.length === 0) return;
+    const recalled = q.flatMap((x) => queuedAttachments(x.text, x.images));
     set({
       queued: [],
       draft: mergeIntoDraft(q.map((x) => x.text).join("\n")),
+      ...(recalled.length > 0 ? { attachments: [...get().attachments, ...recalled] } : {}),
       collapseDisabled: false,
     });
   };
@@ -671,7 +690,13 @@ export const useConversationStore = create<ConversationState>((set, get) => {
   const returnPending = () => {
     const pending = get().pendingSend;
     if (pending === null) return;
-    set({ pendingSend: null, draft: mergeIntoDraft(pending), collapseDisabled: false });
+    const recalled = queuedAttachments(pending.text, pending.images);
+    set({
+      pendingSend: null,
+      draft: mergeIntoDraft(pending.text),
+      ...(recalled.length > 0 ? { attachments: [...get().attachments, ...recalled] } : {}),
+      collapseDisabled: false,
+    });
   };
 
   const startRun = (
@@ -973,7 +998,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         flushStreaming();
         lastAssistantId = undefined;
         set({ queued: get().queued.filter((q) => q.id !== event.id) });
-        pushDisplay(makeMsg("user", event.text));
+        pushDisplay(
+          makeMsg("user", event.text, {
+            ...(event.images?.length ? { images: event.images } : {}),
+          }),
+        );
         break;
 
       case "plan_approval":
@@ -1150,7 +1179,7 @@ export const useConversationStore = create<ConversationState>((set, get) => {
           // after an await, so a drain here would land in the gap and fold a
           // conversation whose next run is already committed.
           set({ pendingSend: null });
-          void sendTask(pending);
+          void sendTask(pending.text, pending.images);
         } else {
           drainDeferred();
         }
@@ -1189,9 +1218,11 @@ export const useConversationStore = create<ConversationState>((set, get) => {
         if (event.type === "injected") saved.queued = saved.queued.filter((q) => q.id !== event.id);
         else if (event.type === "queued_steers") saved.queued = event.items;
         else if (event.type === "done" || event.type === "error") {
+          const recalled = saved.queued.flatMap((q) => queuedAttachments(q.text, q.images));
           saved.draft = [saved.draft.trimEnd(), ...saved.queued.map((q) => q.text)]
             .filter(Boolean)
             .join("\n");
+          if (recalled.length > 0) saved.attachments = [...saved.attachments, ...recalled];
           saved.queued = [];
         }
       }
@@ -1725,10 +1756,14 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       settleRun("idle");
     },
 
-    queueMessage: (text) => {
+    queueMessage: (text, images) => {
       const runId = currentRunId();
       if (!runId) return;
-      const item = { id: crypto.randomUUID(), text };
+      const item: QueuedSteerItem = {
+        id: crypto.randomUUID(),
+        text,
+        ...(images?.length ? { images } : {}),
+      };
       set({ queued: [...get().queued, item] });
       post({ type: "inject", runId, ...item });
     },
@@ -1853,11 +1888,15 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       // A queued message turns the halt into a redirect: the queue is sent as the
       // next task once the current run has fully unwound (its done event). A second
       // stop during the unwind must preserve the pending text, not wipe it.
+      const queue = get().queued;
       const pending =
-        get().queued.length > 0
-          ? get()
-              .queued.map((x) => x.text)
-              .join("\n")
+        queue.length > 0
+          ? {
+              text: queue.map((x) => x.text).join("\n"),
+              ...(queue.some((x) => x.images?.length)
+                ? { images: queue.flatMap((x) => x.images ?? []) }
+                : {}),
+            }
           : get().pendingSend;
       post({ type: "stop", runId });
       retirePlanAsk();

@@ -695,7 +695,6 @@
     "queuedSteer": "Pendiente de envío",
     "queuedSteerPosition": "Pendiente de envío · n.º {{position}}",
     "unqueueAria": "Descartar mensaje en cola",
-    "queueNoImages": "No se pueden añadir imágenes a una tarea en curso. Pon el texto en cola ahora y pega la imagen en la próxima tarea.",
     "pasteToken": "{{count}} líneas pegadas",
     "pasteHint": "El texto largo pegado aparece como una nota para no ocupar todo el campo. Se envía el texto completo. Retroceso lo elimina.",
     "restrictedPageHint": "Chrome bloquea las extensiones en esta página. Tu tarea se ejecutará en su propia pestaña.",

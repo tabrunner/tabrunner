@@ -101,6 +101,7 @@ beforeEach(() => {
   useConversationStore.setState({
     messages: [],
     draft: "",
+    attachments: [],
     pastedTexts: [],
     collapseDisabled: false,
     runMode: "foreground",
@@ -219,6 +220,31 @@ describe("ChatInput image paste", () => {
     await settle();
 
     expect(useConversationStore.getState().draft).toBe("look at this [Image #1]");
+
+    await act(async () => h.root.unmount());
+    h.container.remove();
+  });
+
+  it("queues a pasted image with the text while a run is going", async () => {
+    useConversationStore.setState({ status: "running", activeRunId: "run-1" });
+    const h = await renderInput();
+    await type("look at this");
+    await pasteImage(h.area);
+    await settle();
+
+    expect(h.container.querySelector('[role="alert"]')).toBeNull();
+    expect(useConversationStore.getState().attachments).toHaveLength(1);
+
+    await act(async () => {
+      h.area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+
+    const s = useConversationStore.getState();
+    expect(s.queued).toHaveLength(1);
+    expect(s.queued[0]?.text).toBe("look at this [Image #1]");
+    expect(s.queued[0]?.images).toEqual(["data:image/jpeg;base64,zzz"]);
+    expect(s.draft).toBe("");
+    expect(s.attachments).toEqual([]);
 
     await act(async () => h.root.unmount());
     h.container.remove();

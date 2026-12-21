@@ -695,7 +695,6 @@
     "queuedSteer": "Aguardando envio",
     "queuedSteerPosition": "Aguardando envio · nº {{position}}",
     "unqueueAria": "Descartar mensagem enfileirada",
-    "queueNoImages": "Não é possível adicionar imagens a uma tarefa em andamento. Coloque o texto na fila agora e cole a imagem na próxima tarefa.",
     "pasteToken": "{{count}} linhas coladas",
     "pasteHint": "Um texto longo colado aparece como uma nota para não ocupar o campo inteiro. O texto completo ainda é enviado. Backspace apaga.",
     "restrictedPageHint": "O Chrome bloqueia extensões nesta página. Sua tarefa vai rodar em uma aba própria.",

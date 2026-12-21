@@ -49,6 +49,20 @@ describe("recallQueued", () => {
       expect(postMessage).toHaveBeenCalledWith({ type: "unqueue", runId: "run-recall", id });
   });
 
+  it("returns a queued image to the composer with its token", () => {
+    useConversationStore.setState({ attachments: [] });
+    const s = useConversationStore.getState();
+    s.queueMessage("look [Image #1]", ["data:image/jpeg;base64,zzz"]);
+
+    s.recallQueued();
+
+    const after = useConversationStore.getState();
+    expect(after.draft).toBe("look [Image #1]");
+    expect(after.attachments).toEqual([
+      { token: "[Image #1]", dataUrl: "data:image/jpeg;base64,zzz" },
+    ]);
+  });
+
   it("leaves an empty queue alone rather than clobbering the draft", () => {
     useConversationStore.setState({ draft: "half a thought" });
     useConversationStore.getState().recallQueued();
