@@ -273,8 +273,8 @@ function drivenState(tabId: TabId, waiting: boolean): WidgetState {
  * them repaints through refreshAgentIndicator, which picks the heartbeat back
  * up. (The pill's own dot pulses in CSS — it needs no frames from here.)
  *
- * Losing the marks is a degradation, not a dead end — the run's green tab group
- * and the toolbar badge (action-badge.ts) carry the signal on any page.
+ * Losing the marks is a degradation, not a dead end — the toolbar badge
+ * (action-badge.ts) carries the signal on any page.
  */
 async function paintMarks(tabId: TabId, isCurrent: () => boolean): Promise<void> {
   const waiting = waitingTabs.has(tabId);
@@ -326,8 +326,8 @@ export async function hideAgentIndicator(tabId: TabId): Promise<void> {
 
 /**
  * The run finished (or failed) with its mark on this tab: settle the pill into
- * the receipt — the same ✓/✗ the strip's group title wears — instead of
- * stripping every sign TabRunner was here, which reads exactly like a crash.
+ * the receipt — the same ✓/✗ the status widget uses — instead of stripping
+ * every sign TabRunner was here, which reads exactly like a crash.
  * The receipt self-clears page-side (SETTLE_MS), so the tab leaves tracking
  * now: a later navigation must not repaint it, and the favicon goes back to
  * the page — the receipt lives on the page, not the strip.

@@ -111,12 +111,6 @@ export interface BrowserDriver {
   /** Close a tab the run is finished with. Never the one it is driving. */
   closeTab(tabId: TabId): Promise<TabInfo>;
   /**
-   * Files another open tab into the run's task group. Chrome constraint: groups
-   * are window-scoped, so a tab in another window can't join — moving it across
-   * windows would rip it out of the user's screen setup, which is theirs to do.
-   */
-  groupTab(tabId: TabId, groupId: number): Promise<TabInfo>;
-  /**
    * Brief post-action watch for a page load, riding one out if it starts.
    * Reports whether the page went anywhere. The loop calls it between a turn's
    * calls, where there is no model latency to absorb a navigation.
@@ -321,23 +315,6 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
     },
 
     listTabs: listOpenTabs,
-
-    async groupTab(tabId, groupId) {
-      claimTab(ownerId, tabId);
-      // Both throws land as tool errors the model can act on: a dead tab id
-      // means re-list, a dead group means the run's strip is gone.
-      const [tab, group] = await Promise.all([
-        chrome.tabs.get(tabId),
-        chrome.tabGroups.get(groupId),
-      ]);
-      if (tab.windowId !== group.windowId) {
-        throw new Error(i18n.t("errors.tabGroupOtherWindow"));
-      }
-      await chrome.tabs.group({ tabIds: tabId, groupId });
-      const info = toTabInfo(tab);
-      if (!info) throw new Error(i18n.t("errors.noActiveTab"));
-      return info;
-    },
 
     async switchTab(tabId) {
       claimTab(ownerId, tabId);

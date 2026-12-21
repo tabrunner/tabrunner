@@ -47,8 +47,8 @@ closing a tab is the plainest "not that page, not now" there is, and a run that 
 would be arguing with the user. A schedule fire has nobody in its loop — it went off at
 3am, its plan auto-approved because there was no one to ask, and there is no one to press
 Retry either — so whatever took that tab was not a user saying stop: it reopens the page
-through the driver's own `openTab` (which re-targets, so the badge, the chip and the strip
-bookkeeping follow), leaves one neutral step row, and carries on. Once per run, so a page
+through the driver's own `openTab` (which re-targets, so the badge and the chip follow),
+leaves one neutral step row, and carries on. Once per run, so a page
 that closes itself cannot spin the run forever. The model is told, because it may be one
 step from repeating an action that already landed: `drainNotices` is the injection queue's
 system-voice twin — the same seam at the tool boundary and the same wire shape, minus the
@@ -84,55 +84,11 @@ re-targets in silence. Nobody watching, nothing moves: not at send time (a conti
 reuses its tab in place), not mid-switch. The sidebar is the watch surface; the chip and
 the notification click are how the user looks at the tab.
 
-The strip is the run's working set, and it appears when the work does: sending a
-message groups nothing — the user may just be passing through the tab they sent from.
-The first successful action a gated tool lands on a tab files that tab into a green
-group named after the task (`runGroup.touch()` where the plan gate stands — passing
-the gate IS the start of work), and every later action joins the same strip. Tabs the
-agent only reads stay out of it unless it files them itself with `group_tab` (same
-window only — Chrome groups can't span windows): an acted-on tab is never the model's
-call; a read tab that belongs in the visible set — the Docs tab a "copy from Docs"
-run reads — always is. A read-only run leaves no strip at all.
-
-The group is the conversation's, not the run's: a follow-up joins the strip the thread
-already has and mints a fresh one only when that one is gone. One strip per
-conversation **per window** — Chrome groups can't span windows, and the only way
-across would be physically moving the user's tabs between windows, which a run
-never does. `liveThreadGroup` resolves it by content, not by remembered ids (tab
-and group ids die with a browser restart; urls survive them): first the tab in
-hand (already grouped in a strip of ours, on a url the conversation drove), then
-the records by group liveness in this window — strips outlive their tabs (the
-driven tab gets closed once the task ends, the group_tab'd ones stay), so a
-recorded group that still exists IS the thread's even when its recorded tab is
-gone — then the window itself: a strip session-restore recreated under fresh ids
-is found by what it holds, which is why the settle write records the strip's whole
-membership (`stripUrls`, one `tabs.query({groupId})`) and not just the driven tab.
-That is the case the driven-tab list alone cannot answer: the user closes the
-finished tab and the strip stands on pages `group_tab` filed, which `tabs` never
-records. The two lists stay separate on purpose — `tabs` is the model's "earlier
-work" line and is capped tight for it, while the membership snapshot is never
-shown to the model and is a wider net; folding them together would spend that cap
-on reference tabs. A run with no strip writes no snapshot, so a read-only run
-leaves the thread's last known one standing. Every pass checks ownership — a group is the thread's
-only while it carries our fingerprints (green, or wearing a settle mark) — so a
-group the user built around a page we happened to drive is never renamed or
-joined, and a restarted browser handing an old id to somebody else's group is
-never a mix-up. The strip's name is written once, at labeling;
-afterwards a run only changes its mark. Settle re-marks the name the group already
-carries (✓/?/✗, collapsed) — it never renames, because a continuation's task is the
-user's answer fragment ("the March one"), and a name the user gave the strip
-themselves is theirs. A continuation joins the parked strip without renaming it,
-and a tab the user refiled while the question waited is left exactly where they
-put it: no run, of any kind, groups a tab that already sits in a group that
-isn't the seed — never rip.
-
 Adoption is safe because of the plan gate, not instead of it: the run reads the page and
 proposes a plan before any action tool unlocks, so "don't touch this draft" is a plan
 rejection, not a reason to have forked the tab. A rejected plan names no outcome: a tab
-the run _opened_ is taken back; the user's own tab keeps whatever grouping it had —
-grouping starts at the first action, so a first-plan rejection happens before any of
-it, and a strip that already exists (a rejected mid-run replan) just collapses. The
-tab itself is never closed.
+the run _opened_ is taken back; the user's own tab is left as it was. The tab itself is
+never closed.
 
 The run still gets a tab of its own when there is no page to work: a blank/new-tab page,
 a restricted page (chrome://, the Web Store — Chrome forbids extensions there, so there
@@ -140,7 +96,7 @@ is nothing to adopt and the model never has to be told about a page it never saw
 client (no current tab at all — its sessions start on the neutral default), or a run the
 client pointed at an explicit URL. Those forks open on `defaultStartUrl` (then google),
 inactive, and are never brought forward — the user's screen never moves; the badge and
-widget say the work exists. Their strip appears at the first action like any other run's.
+widget say the work exists.
 
 A restricted page is a fork, not a failure: the task is runnable, only the page is
 impossible. The composer watches the active tab (`useRestrictedPage`) and carries a
@@ -222,8 +178,7 @@ only the text invents its own wording for options the run is waiting on verbatim
 press_key, scroll) are rejected until the run has an accepted plan (`ACTION_TOOLS` in
 `agent/loop.ts`). The model can look before planning. `switch_tab` is deliberately outside the gate: it changes nothing on any page and
 it is how the agent reaches the page it must read first, which for a run starting
-on the tab it's driving is the normal opening move. `group_tab` rides the same exemption —
-it rearranges the strip, never the page. A turn's calls run with `plan`
+on the tab it's driving is the normal opening move. A turn's calls run with `plan`
 hoisted first (`runFirst`). Models routinely batch the plan with the step it opens with,
 and in wire order that step would bounce off the gate its own approval was about to open.
 A bounced call gets a step row with a `detail`, so the red ✗ opens like every other row
@@ -235,7 +190,7 @@ written for a page that never arrived. A failed action, a closing `done`, an `as
 or a page that moved sets one latch, and every call behind it drains with a synthetic
 `{cancelled}` result instead of running: the wire wants a result per tool_use id, and the
 text is what tells the model apart "this failed" from "this never ran". A cancelled call
-reaches nothing — no step row, no walkthrough frame, no group touch — because it never
+reaches nothing — no step row, no walkthrough frame — because it never
 happened, and the failed call's red ✗ is the whole story. Failed _reads_ cancel nothing
 (batched reads are independent by construction), and neither does a plan-gate bounce, so
 a snapshot batched behind a premature click still runs.
@@ -330,8 +285,8 @@ count — the job's name, not the latest message that steered it (that stays on 
 tooltip; a cold title cache falls back to the excerpt). A run blocked
 on the user (ask_user, plan approval) settles the pill into a still "?" in either voice —
 waiting-on-you, not working (`waitAgentIndicator`). When a run finishes or fails, the pill
-settles into a receipt instead of vanishing — ✓ "Task finished" / ✗ "Task failed", the same
-marks the run's tab group wears — and the page clears it after a few seconds
+settles into a receipt instead of vanishing — ✓ "Task finished" / ✗ "Task failed" — and the
+page clears it after a few seconds
 (`settleAgentIndicator` / `settleStatusWidgets`; a user stop or a rejected plan just
 removes the mark, the panel already says so). That page timer is the only one of the
 marks' mechanisms that can silently fail — Chrome freezes background tabs, and a frozen
@@ -410,7 +365,7 @@ IS the tab the user is looking at. So the injected layer can be entirely absent,
 the panel would leave nothing on screen. `action-badge.ts` is the floor beneath it: a
 toolbar count (or "?" when parked on the user, or a red "!" for a failure nobody was there
 to see) painted by the browser itself, on every page type, whatever the pref says —
-cleared at worker boot, since badges outlive the worker that set them. The run's green tab group is injection-free for the same reason. A refused paint
+cleared at worker boot, since badges outlive the worker that set them. A refused paint
 is therefore a degradation, never a dead end; `showAgentIndicator` treats it as one and
 skips the favicon heartbeat rather than firing a doomed `executeScript` every 700ms forever.
 
@@ -919,8 +874,4 @@ same tab, watched or not, so the stamp names the tab the run is about), and the
 conversation keeps the tabs its runs drove — deduped by url, newest first, capped. A run
 starts on the submit-time active tab; the task message names any stored tabs the user is
 not on, so "that email" and "the doc" can find their way back via list_tabs/switch_tab.
-The stored tab keeps its `tabId` and — only when it ended its run inside the group that
-run labeled — the thread's `groupId`: the first so a continuation can return to the live
-tab, the second so follow-ups file under it and the run retitles only a group of its own,
-never a group the user filed the tab into (a mid-run `switch_tab` into a user's group
-records no `groupId` at all).
+The stored tab keeps its `tabId` so a continuation can return to the live tab.

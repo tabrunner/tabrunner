@@ -85,27 +85,9 @@ export interface ToolResult {
   images?: string[];
 }
 
-/**
- * The run's tab strip, created lazily: it appears when the run lands its first
- * action on a page — not when the message was sent, since the user may just be
- * passing through the tab they sent from. All best-effort: the strip is the
- * ambient signal, never something a run fails over.
- */
-export interface RunGroup {
-  /** The labeled group — undefined until the first action or group_tab mints it. */
-  readonly groupId: number | undefined;
-  /** File the currently-driven tab after a successful action. */
-  touch(): Promise<void>;
-  /** group_tab's target: the run's group, minted around this tab when the run has
-   *  none — never around a tab already grouped elsewhere (not ours to rip). */
-  file(tabId: number): Promise<number | undefined>;
-}
-
 export interface ToolContext {
   /** The run's conversation — read_history reads its stored transcript. Absent under direct control, which has none. */
   conversationId?: string;
-  /** The run's tab strip — group_tab's target. Absent under direct control, which has none. */
-  runGroup?: RunGroup;
   /** Which client started the run — bounds what `schedule_task` may write. */
   owner?: RunOwner;
   /** The schedule this run fired from — the only record it may re-time. */
@@ -153,18 +135,6 @@ export async function executeTool(
 
       case "switch_tab": {
         const tab = await driver.switchTab(call.args.tab_id as number);
-        return { ok: true, data: tab };
-      }
-
-      case "group_tab": {
-        if (!ctx.runGroup) return { ok: false, error: i18n.t("errors.noRunGroup") };
-        // When the strip exists, the driver's window check gives the model a
-        // clear error — joining across windows would otherwise silently mint a
-        // second strip over there.
-        const groupId =
-          ctx.runGroup.groupId ?? (await ctx.runGroup.file(call.args.tab_id as number));
-        if (groupId === undefined) return { ok: false, error: i18n.t("errors.noRunGroup") };
-        const tab = await driver.groupTab(call.args.tab_id as number, groupId);
         return { ok: true, data: tab };
       }
 
@@ -519,9 +489,6 @@ export function formatSuccessSummary(tool: string, data: unknown): string {
   }
   if (tool === "switch_tab" && data && typeof data === "object") {
     return i18n.t("errors.switchedTo", { title: (data as { title?: string }).title ?? "" });
-  }
-  if (tool === "group_tab" && data && typeof data === "object") {
-    return i18n.t("errors.tabGrouped", { title: (data as { title?: string }).title ?? "" });
   }
   if (tool === "list_tabs" && data && typeof data === "object") {
     const tabs = (data as { tabs?: unknown[] }).tabs;

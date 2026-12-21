@@ -12,7 +12,6 @@ const TOOL_VERB_KEYS = {
   close_tab: "run.tool.close_tab",
   list_tabs: "run.tool.list_tabs",
   switch_tab: "run.tool.switch_tab",
-  group_tab: "run.tool.group_tab",
   snapshot: "run.tool.snapshot",
   read_page_text: "run.tool.read_page_text",
   find: "run.tool.find",

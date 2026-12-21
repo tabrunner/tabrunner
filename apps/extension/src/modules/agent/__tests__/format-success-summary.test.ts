@@ -23,9 +23,8 @@ describe("formatSuccessSummary", () => {
     expect(formatSuccessSummary("navigate", undefined)).toBe("Navigated");
   });
 
-  it("names the tab a switch or group landed on", () => {
+  it("names the tab a switch landed on", () => {
     expect(formatSuccessSummary("switch_tab", { title: "Gmail" })).toBe("Switched to Gmail");
-    expect(formatSuccessSummary("group_tab", { title: "Gmail" })).toBe("Grouped Gmail");
   });
 
   it("names what closed, the way a switch names where it landed", () => {

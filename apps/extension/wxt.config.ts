@@ -40,8 +40,6 @@ export default defineConfig({
       "tabs",
       "activeTab",
       "notifications",
-      // Background runs open their own tab and label its group with the task.
-      "tabGroups",
       // The MCP bridge's reconcile alarm — wakes a suspended worker to reconnect.
       "alarms",
       // Walkthrough frames are blobs in IndexedDB and a documented run can run

@@ -58,7 +58,6 @@ let nextTabId = 10;
     },
     query: async () => [],
   },
-  tabGroups: {},
   windows: { update: async () => ({}) },
   debugger: {
     onDetach: { addListener: () => {} },

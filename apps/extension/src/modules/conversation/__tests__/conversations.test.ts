@@ -305,58 +305,13 @@ describe("conversations", () => {
     // How a run actually ends: the transcript writer fires its closing append
     // fire-and-forget and start-run records the driven tab right behind it.
     // Both rewrite the index row, so an unserialized record loses the whole
-    // list to theirs — and a thread that forgets its strip mints a new one on
-    // every follow-up.
+    // list to theirs — and a thread that forgets its tabs starts over cold.
     const id = await appendMessageFresh(msg("user", "book a flight"));
     void appendMessageTo(id, msg("assistant", "booked"));
-    await recordDrivenTabFor(id, { url: "https://air.test/", title: "Air", tabId: 4, groupId: 7 });
+    await recordDrivenTabFor(id, { url: "https://air.test/", title: "Air", tabId: 4 });
     await appendMessageTo(id, msg("assistant", "done"));
 
-    expect(await threadTabs(id)).toEqual([
-      { url: "https://air.test/", title: "Air", tabId: 4, groupId: 7 },
-    ]);
-  });
-
-  it("remembers what the strip held, apart from the tab the run drove", async () => {
-    // The strip's membership answers a different question than the driven-tab
-    // list — "which group is this thread's" — and holds pages the run only
-    // filed. Keeping it out of `tabs` keeps filed reference pages out of the
-    // model's "earlier work" line and out of that list's tighter cap.
-    const id = await appendMessageFresh(msg("user", "copy from the doc"));
-    await recordDrivenTabFor(id, { url: "https://air.test/", title: "Air", tabId: 4, groupId: 7 }, [
-      "https://air.test/",
-      "https://docs.test/spec",
-    ]);
-
-    expect((await getThreadTabsFor(id)).stripUrls).toEqual([
-      "https://air.test/",
-      "https://docs.test/spec",
-    ]);
-    expect(await threadTabs(id)).toHaveLength(1);
-  });
-
-  it("a run with no strip leaves the thread's last known one standing", async () => {
-    // A read-only run groups nothing, so it has no membership to report —
-    // erasing the record would cost the thread the only key that survives a
-    // restart, and the next run would mint a second strip beside the first.
-    const id = await appendMessageFresh(msg("user", "check the page"));
-    await recordDrivenTabFor(id, { url: "https://air.test/", title: "Air", groupId: 7 }, [
-      "https://air.test/",
-      "https://docs.test/spec",
-    ]);
-    await recordDrivenTabFor(id, { url: "https://news.test/", title: "News" });
-
-    expect((await getThreadTabsFor(id)).stripUrls).toEqual([
-      "https://air.test/",
-      "https://docs.test/spec",
-    ]);
-  });
-
-  it("caps the strip snapshot too — a big working set stays bounded", async () => {
-    const id = await appendMessageFresh(msg("user", "many tabs"));
-    const urls = Array.from({ length: 14 }, (_, i) => `https://filed${i}.test/`);
-    await recordDrivenTabFor(id, { url: urls[0] ?? "", title: "First" }, urls);
-    expect((await getThreadTabsFor(id)).stripUrls).toHaveLength(10);
+    expect(await threadTabs(id)).toEqual([{ url: "https://air.test/", title: "Air", tabId: 4 }]);
   });
 
   it("caps the tab list so a long multi-tab session stays bounded", async () => {

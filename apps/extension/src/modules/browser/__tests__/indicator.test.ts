@@ -163,7 +163,7 @@ describe("worker-driven favicon heartbeat", () => {
   it("never beats on a page that refused the paint", async () => {
     // A PDF viewer, a file:// url without file access, a hostile CSP. The
     // heartbeat would fire an executeScript every 700ms forever, drawing
-    // nothing — the tab group and the toolbar badge carry the signal there.
+    // nothing — the toolbar badge carries the signal there.
     executeScript.mockRejectedValue(new Error("Cannot access contents of the page"));
     await showAgentIndicator(9);
     await vi.advanceTimersByTimeAsync(2800);
@@ -213,7 +213,7 @@ describe("worker-driven favicon heartbeat", () => {
 
     await settleAgentIndicator(4, "done");
     // Favicon back to the page, then the receipt in the pill's place — the
-    // same ✓ the strip's group title wears, instead of a silent vanish.
+    // same ✓ the status widget uses, instead of a silent vanish.
     const settle = paintCalls()[0]?.[1];
     expect(settle?.settle).toEqual({
       ok: true,

@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 describe("browser ownership", () => {
-  it("claims before attach and refuses another owner's initial, switched, closed or grouped tab", async () => {
+  it("claims before attach and refuses another owner's initial, switched or closed tab", async () => {
     const driver = createDriver(1, { ownerId: "a" });
     claimTab("b", 2);
     expect(tabOwner(1)).toBe("a");
@@ -47,7 +47,6 @@ describe("browser ownership", () => {
     );
     await expect(driver.switchTab(2)).rejects.toThrow(i18n.t("errors.tabInUse", { tabId: 2 }));
     await expect(driver.closeTab(2)).rejects.toThrow(i18n.t("errors.tabInUse", { tabId: 2 }));
-    await expect(driver.groupTab(2, 5)).rejects.toThrow(i18n.t("errors.tabInUse", { tabId: 2 }));
     expect(tabOwner(2)).toBe("b");
   });
 

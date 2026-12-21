@@ -34,10 +34,7 @@ const tabs: Record<number, TabRecord> = {
   3: { id: 3, windowId: 20, title: "Elsewhere", url: "https://c.example" },
   4: { id: 4, windowId: 10, title: "Mine", url: "https://mine.example" },
 };
-/** The one live tab group, sitting in window 10 with tabs 1-2. */
-const groups: Record<number, { windowId: number }> = { 7: { windowId: 10 } };
 const updates: { id?: number; window?: number; props: Record<string, unknown> }[] = [];
-const groupCalls: { tabIds: number | number[]; groupId?: number }[] = [];
 const removed: number[] = [];
 const created: string[] = [];
 
@@ -88,17 +85,6 @@ function setActive(id: number) {
           (q.windowId === undefined || t.windowId === q.windowId) &&
           (q.active !== true || t.active === true),
       ),
-    group: async (opts: { tabIds: number | number[]; groupId?: number }) => {
-      groupCalls.push(opts);
-      return opts.groupId ?? 42;
-    },
-  },
-  tabGroups: {
-    get: async (id: number) => {
-      const g = groups[id];
-      if (!g) throw new Error(`No group with id: ${id}`);
-      return g;
-    },
   },
   windows: {
     update: async (windowId: number, props: Record<string, unknown>) => {
@@ -117,7 +103,6 @@ const { focusTab } = await import("../focus-tab");
 describe("driver tab switching", () => {
   beforeEach(() => {
     updates.length = 0;
-    groupCalls.length = 0;
     removed.length = 0;
     created.length = 0;
     delete tabs[5];
@@ -202,27 +187,6 @@ describe("driver tab switching", () => {
     const listed = await driver.listTabs();
     expect(listed.map((t) => t.id)).toEqual([1, 2, 3, 4]);
     expect(listed[0]).toMatchObject({ title: "First", url: "https://a.example", active: false });
-  });
-
-  it("groupTab files a tab into the run's group without retargeting the driver", async () => {
-    const driver = createDriver(1, { ownerId: "driver-tabs" });
-    const info = await driver.groupTab(2, 7);
-    expect(info).toMatchObject({ id: 2, title: "Second" });
-    expect(groupCalls).toEqual([{ tabIds: 2, groupId: 7 }]);
-    // Filing is organization, not a drive — the target stays on the run's tab.
-    await expect(driver.snapshot()).resolves.toMatchObject({ pageContent: "snap:1" });
-  });
-
-  it("groupTab refuses a tab in another window — groups can't span windows", async () => {
-    const driver = createDriver(1, { ownerId: "driver-tabs" });
-    await expect(driver.groupTab(3, 7)).rejects.toThrow("another window");
-    expect(groupCalls).toEqual([]);
-  });
-
-  it("groupTab surfaces a dead group or tab as a thrown error", async () => {
-    const driver = createDriver(1, { ownerId: "driver-tabs" });
-    await expect(driver.groupTab(2, 99)).rejects.toThrow("No group with id: 99");
-    await expect(driver.groupTab(99, 7)).rejects.toThrow("No tab with id: 99");
   });
 
   it("closes an untouched opened starter tab when switching to an existing tab", async () => {
