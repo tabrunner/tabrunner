@@ -36,7 +36,9 @@ describes; we are not a party to those relationships and don't see the traffic.
 
 TabRunner acts in _your_ browser, with _your_ logged-in sessions and authority. In the side panel,
 approving a plan can authorize a payment, message, deletion or form submission without another
-prompt. Uncheck a step to confirm it later. TabRunner may miss what an action will do. There is
+prompt. When a sensitive step is unchecked, TabRunner asks once before that step starts, and it
+asks again if the plan changes. If you turn on bypass permissions in Settings, panel tasks run
+without plan review or action confirmations. TabRunner may miss what an action will do. There is
 no guarantee it will ask before every such action. You are responsible for:
 
 - supervising runs, especially on accounts that can spend, send, or publish;

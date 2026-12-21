@@ -1,40 +1,12 @@
 import { useTranslation } from "react-i18next";
-import { ActionMenu } from "@/components/ActionMenu";
 import { Button } from "@/components/Button";
 import { Checkbox } from "@/components/Checkbox";
-import { ChevronRightIcon, PencilIcon, TrashIcon } from "@/components/Icon";
+import { ChevronRightIcon } from "@/components/Icon";
 import { hostnameOf } from "@/lib/format";
 import type { PendingPlanApproval } from "@/shared/protocol";
 import { COMPOSER_ID } from "./ChatInput";
 import { planRows, PlanStep } from "./PlanSteps";
 import { useConversationStore } from "./store";
-
-function StepMenu({ number, disabled }: { number: number; disabled: boolean }) {
-  const { t } = useTranslation();
-  const append = (line: string) => {
-    const { draft, setDraft } = useConversationStore.getState();
-    setDraft(draft + (draft && !draft.endsWith("\n") ? "\n" : "") + line);
-  };
-  return (
-    <ActionMenu
-      label={t("plan.stepMenu", { number })}
-      disabled={disabled}
-      focusOnSelect={() => document.querySelector<HTMLTextAreaElement>(`#${COMPOSER_ID} textarea`)}
-      items={[
-        {
-          label: t("plan.change"),
-          icon: <PencilIcon />,
-          onClick: () => append(`${t("plan.changeDraft", { number })} `),
-        },
-        {
-          label: t("common.remove"),
-          icon: <TrashIcon />,
-          onClick: () => append(t("plan.removeDraft", { number })),
-        },
-      ]}
-    />
-  );
-}
 
 function Review({
   plan,
@@ -50,8 +22,9 @@ function Review({
   const url = useConversationStore((s) => s.drivingTab?.url);
   const { steps, previous, deviationReason, reapproval } = plan;
   const remaining = rows.filter((r) => r.pending);
+  const sensitive = remaining.filter((r) => r.sensitive);
   const done = rows.filter((r) => r.done).length;
-  const checked = remaining.filter((r) => !r.deferred).length;
+  const asking = sensitive.filter((r) => r.deferred).length;
   const removed = previous?.filter((step) => !steps.includes(step)) ?? [];
   // Compare the order of shared steps, so one insertion doesn't flag the entire tail.
   const before = previous?.filter((step) => steps.includes(step));
@@ -66,6 +39,10 @@ function Review({
     if (!before.includes(text)) return t("plan.stepNew");
     if (before.indexOf(text) !== after.indexOf(text)) return t("plan.moved");
   };
+  const toggle = (index: number, allowed: boolean) =>
+    setDeferred(
+      sensitive.filter((r) => (r.index === index ? !allowed : r.deferred)).map((r) => r.index),
+    );
   return (
     <>
       <div>
@@ -91,10 +68,9 @@ function Review({
           <span className="font-medium">{t("plan.deviationWhy")}</span> {deviationReason}
         </p>
       )}
-      <p className="text-xs text-neutral-600 dark:text-neutral-300">
-        {t("plan.reviewHint")}
-        {remaining.some((r) => !r.deferred && r.consequential) && ` ${t("plan.verifyHint")}`}
-      </p>
+      {sensitive.length > 0 && (
+        <p className="text-xs text-neutral-600 dark:text-neutral-300">{t("plan.reviewHint")}</p>
+      )}
       <div className="max-h-[40dvh] overflow-y-auto overscroll-contain border-y border-neutral-200 dark:border-neutral-700">
         <ol className="divide-y divide-neutral-200 px-0.5 dark:divide-neutral-700 [&>li]:py-0.5">
           {rows.map((row) => (
@@ -103,22 +79,15 @@ function Review({
               row={row}
               change={row.pending ? change(row.text) : undefined}
               checkbox={
-                row.pending && (
+                row.pending && row.sensitive ? (
                   <Checkbox
                     checked={!row.deferred}
                     disabled={pending}
                     label={t("plan.selectStep", { number: row.index + 1, title: row.title })}
-                    onCheckedChange={(selected) =>
-                      setDeferred(
-                        remaining
-                          .filter((r) => (r === row ? !selected : r.deferred))
-                          .map((r) => r.index),
-                      )
-                    }
+                    onCheckedChange={(selected) => toggle(row.index, selected)}
                   />
-                )
+                ) : undefined
               }
-              menu={row.pending && <StepMenu number={row.index + 1} disabled={pending} />}
             />
           ))}
         </ol>
@@ -136,28 +105,26 @@ function Review({
           </details>
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-        <span role="status" className="tabular-nums text-neutral-700 dark:text-neutral-200">
-          {t("plan.checked", { count: checked })}
-          {" · "}
-          {t("plan.toConfirm", { count: remaining.length - checked })}
-        </span>
-        {remaining.length > 1 && (
+      {sensitive.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+          <span role="status" className="tabular-nums text-neutral-700 dark:text-neutral-200">
+            {asking > 0 ? t("plan.willAsk", { count: asking }) : t("plan.allAllowed")}
+          </span>
           <Button
             size="sm"
             variant="quiet-brand"
             disabled={pending}
-            onClick={() => setDeferred(checked ? remaining.map((r) => r.index) : [])}
+            onClick={() => setDeferred(asking > 0 ? [] : sensitive.map((r) => r.index))}
           >
-            {t(checked ? "plan.uncheckAll" : "plan.checkAll")}
+            {t(asking > 0 ? "plan.allowAll" : "plan.askEach")}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }
 
-/** A typed reply and approval are mutually exclusive. Only the worker can settle the reply. */
+/** A plan review parked on the user's answer. Action asks live on the plan card instead. */
 export function PlanApprovalCard({ plan }: { plan: PendingPlanApproval }) {
   const { t } = useTranslation();
   const pending = useConversationStore((s) => s.planAnswerPending);
@@ -166,46 +133,22 @@ export function PlanApprovalCard({ plan }: { plan: PendingPlanApproval }) {
   const setDraft = useConversationStore((s) => s.setDraft);
   const approve = useConversationStore((s) => s.approvePlan);
   const reject = useConversationStore((s) => s.rejectPlan);
-  const { action, actionOrigin, site, steps, current } = plan;
-  const step = steps[current];
-  const origin = actionOrigin || site;
-  const single = action !== undefined;
-  // Only name a send when the actual operation says so. A step title alone isn't evidence.
-  const sending =
-    single &&
-    (/^(?:send|enviar)\b/i.test(action) ||
-      action === t("plan.confirmClick", { target: t("chat.send") }));
   const rows = planRows(plan);
-  const selected = rows.some((r) => r.pending && !r.deferred);
+  const sensitive = rows.filter((r) => r.pending && r.sensitive);
+  const selected = sensitive.some((r) => !r.deferred);
   const resume = rows.some((r) => !r.pending);
-  let accept = t(selected ? "plan.approve" : "plan.start");
-  let decline = t("common.cancel");
-  if (single) {
-    accept = t(sending ? "plan.sendNow" : "plan.confirmAllow");
-    decline = t(sending ? "plan.doNotSend" : "plan.confirmDecline");
-  } else if (resume) {
-    accept = t(selected ? "plan.approveResume" : "plan.resume");
-  }
+  const accept = t(
+    resume
+      ? selected
+        ? "plan.approveResume"
+        : "plan.resume"
+      : selected
+        ? "plan.approve"
+        : "plan.start",
+  );
   return (
     <section className="flex min-w-0 flex-col gap-2 rounded-xl border border-neutral-300 bg-white px-3 py-3 text-sm [overflow-wrap:anywhere] text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
-      {single ? (
-        <>
-          <h3 className="font-semibold">{t("plan.confirmTitle")}</h3>
-          <div>
-            <p className="font-medium whitespace-pre-wrap">{action}</p>
-            {origin && (
-              <bdi className="text-xs text-neutral-700 dark:text-neutral-200">{origin}</bdi>
-            )}
-          </div>
-          {step && step !== action && (
-            <p className="text-xs text-neutral-600 dark:text-neutral-300">
-              {t("plan.confirmStep", { step })}
-            </p>
-          )}
-        </>
-      ) : (
-        <Review plan={plan} pending={pending} rows={rows} />
-      )}
+      <Review plan={plan} pending={pending} rows={rows} />
       {failed && (
         <p role="alert" className="text-xs text-red-700 dark:text-red-300">
           {t("plan.answerFailed")}
@@ -226,7 +169,7 @@ export function PlanApprovalCard({ plan }: { plan: PendingPlanApproval }) {
               type="submit"
               form={COMPOSER_ID}
             >
-              {t(single ? "chat.confirmSendTitle" : "chat.planSendTitle")}
+              {t("chat.planSendTitle")}
             </Button>
             <Button
               size="sm"
@@ -235,7 +178,7 @@ export function PlanApprovalCard({ plan }: { plan: PendingPlanApproval }) {
               disabled={pending}
               onClick={() => setDraft("")}
             >
-              {t(single ? "plan.discardNote" : "plan.discardChanges")}
+              {t("plan.discardChanges")}
             </Button>
           </>
         ) : (
@@ -250,19 +193,8 @@ export function PlanApprovalCard({ plan }: { plan: PendingPlanApproval }) {
               disabled={pending}
               onClick={reject}
             >
-              {decline}
+              {t("common.cancel")}
             </Button>
-            {single && site && (
-              <Button
-                size="sm"
-                className="min-h-8"
-                variant="outline"
-                disabled={pending}
-                onClick={() => approve(true)}
-              >
-                {t("plan.confirmAllowSite", { site })}
-              </Button>
-            )}
           </>
         )}
       </div>

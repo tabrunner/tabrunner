@@ -63,7 +63,7 @@ import {
 import type { ToolResult } from "./tools";
 import type { RunOwner } from "./active-runs";
 import { buildSystemPrompt, buildTaskMessage, buildToolDefs, SECRETS_SECTION } from "./prompt";
-import { confirmAction, matchesReviewedClick, sameTarget } from "./confirm-step";
+import { confirmAction, sameTarget, stepIsSensitive } from "./confirm-step";
 import { reconcilePlan } from "./plan-review";
 import type { ConfirmAsk } from "./confirm-step";
 import type { PreviousTab, RunMode, SubmitPage } from "./prompt";
@@ -163,6 +163,11 @@ export interface LoopCallbacks {
   onAskUser?: (question: string, choices?: string[]) => void;
 }
 
+/** Panel controls that change which plan steps still ask while the run is live. */
+export interface RunPermissions {
+  setStepsAllowed: (steps: number[], allowed: boolean) => boolean;
+}
+
 export interface LoopOptions {
   provider: CoreProvider | ChatProvider;
   driver: BrowserDriver;
@@ -176,6 +181,10 @@ export interface LoopOptions {
   /** An MCP client's secrets: page keys reach the model as hidden-N, typed markers become values. */
   secrets?: Map<string, string>;
   autoApprovePlan?: boolean;
+  /** Panel runs skip plan review and page-action asks. Remote MCP tools, schedules and unsent-text warnings still ask. */
+  bypassPermissions?: boolean;
+  /** Receives the live permission controls for the panel's plan checkboxes. */
+  onPermissions?: (permissions: RunPermissions) => void;
   mcp?: McpRunSnapshot;
   images?: string[];
   supportsImages?: boolean;
@@ -426,6 +435,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     history,
     standingPlan,
     autoApprovePlan = false,
+    bypassPermissions = false,
     secrets,
     contextWindow = DEFAULT_CONTEXT_WINDOW,
     drainInjected,
@@ -496,16 +506,16 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   let standingApproval: string[] | null = standingPlan ?? null;
   let steeredSincePlan = false;
   let revising: PlanPayload | null = null;
-  // Only clicks explicitly checked on a review card get a one-use grant.
-  // A review clears earlier site grants; a fresh grant from a card covers the
-  // rest of the run, except deferred steps.
-  let reviewedClicks: Set<string> | undefined;
+  // Task-wide grants from action asks (clicks, Enter, scripts). A review
+  // clears earlier grants; a deferred step still asks on its own.
   const publish = (plan: PlanPayload) => {
     callbacks.onPlan?.(plan);
     callbacks.onApprovedPlanChange?.(plan.steps, plan.deferred);
   };
   let draftChecked = mode !== "adopted";
   const allowedSites = new Set<string>();
+  // A step can only change permissions while it is on screen, never mid-answer.
+  let parkedStep: number | null = null;
   let lastAsked: string[] | null = standingPlan ?? null;
   let batchTurn = -1;
   let batchCancelled: string | null = null;
@@ -518,6 +528,58 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
   let lastInputTokens = 0;
   let lastProviderError: unknown;
   let warnedTextOnlyImages = false;
+  const bypass = panel && bypassPermissions;
+  // Sensitive steps ask before they start unless the user allowed them ahead.
+  // Reset on every review, so a changed plan asks for a fresh choice.
+  const defaultDeferred = (plan: PlanPayload) =>
+    plan.steps
+      .map((_, i) => i)
+      .filter(
+        (i) =>
+          i >= plan.current &&
+          !plan.completed?.includes(i) &&
+          !plan.declined?.includes(i) &&
+          stepIsSensitive(plan, i),
+      );
+  const setDefaultDeferred = (plan: PlanPayload) => {
+    const deferred = defaultDeferred(plan);
+    if (deferred.length) plan.deferred = deferred;
+    else delete plan.deferred;
+  };
+  const permissions: RunPermissions = {
+    setStepsAllowed(steps, allowed) {
+      const plan = approvedPlan;
+      if (!plan) return false;
+      const targets = steps.filter(
+        (i) =>
+          Number.isInteger(i) &&
+          i >= plan.current &&
+          i < plan.steps.length &&
+          i !== parkedStep &&
+          !plan.completed?.includes(i) &&
+          !plan.declined?.includes(i) &&
+          stepIsSensitive(plan, i),
+      );
+      if (!targets.length) return false;
+      const deferred = new Set(plan.deferred ?? []);
+      let changed = false;
+      for (const i of targets) {
+        if (allowed) {
+          if (deferred.delete(i)) changed = true;
+        } else if (!deferred.has(i)) {
+          deferred.add(i);
+          changed = true;
+        }
+      }
+      if (!changed) return false;
+      const next = [...deferred].sort((a, b) => a - b);
+      if (next.length) plan.deferred = next;
+      else delete plan.deferred;
+      publish(plan);
+      return true;
+    },
+  };
+  opts.onPermissions?.(permissions);
 
   const pendingPlanAsks = new Map<
     string,
@@ -653,15 +715,8 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
           revising = null;
           if (pending.needsApproval) {
             // A review re-opens the question: a site grant from before must not
-            // silently cover the new plan. The user can grant it again on a card.
+            // silently cover the new plan. The user can grant it again on an ask.
             allowedSites.clear();
-            reviewedClicks = new Set(
-              plan.targets
-                ?.filter(
-                  ({ step }) => !plan.deferred?.includes(step) && !plan.completed?.includes(step),
-                )
-                .map(({ origin, label }) => JSON.stringify([origin, label])),
-            );
           }
           const missed = plan.deferred?.find((i) => i < plan.current);
           if (missed !== undefined) {
@@ -843,16 +898,35 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
             ? {
                 steps: standingApproval,
                 current: 0,
-                deferred: opts.standingDeferred,
+                deferred: bypass ? undefined : opts.standingDeferred,
               }
             : null);
         const changed = panel && reconcilePlan(plan, previous);
         const askNeeded =
           panel &&
+          !bypass &&
           (changed ||
             revising !== null ||
             (!approvedPlan && !autoApprovePlan) ||
             (baseline && args.deviates_from_approved === true && !steeredSincePlan));
+        if (panel) {
+          if (askNeeded) {
+            setDefaultDeferred(plan);
+          } else if (!bypass) {
+            if (!approvedPlan && plan.deferred === undefined) setDefaultDeferred(plan);
+            else if (approvedPlan) {
+              // A step added mid-run starts deferred unless the user already allowed it.
+              const prior = new Set(approvedPlan.steps);
+              const added = defaultDeferred(plan).filter((i) => !prior.has(plan.steps[i]!));
+              if (added.length) {
+                plan.deferred = [...new Set([...(plan.deferred ?? []), ...added])].sort(
+                  (a, b) => a - b,
+                );
+              }
+            }
+          }
+          if (bypass && !approvedPlan && !revising) delete plan.deferred;
+        }
         const reason =
           baseline && typeof args.deviation_reason === "string" ? args.deviation_reason.trim() : "";
         const ask: PlanApprovalPayload = {
@@ -875,43 +949,30 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       // `schedule_task` can only re-time its own schedule (agent-tools.ts
       // caps the chain), which is the self-paced loop its creation approved.
       if (!plan || (owner === "schedule" && name === "schedule_task")) return false;
-      const deferred = panel && plan.deferred?.includes(plan.current);
-      const consequential = panel && plan.confirm?.includes(plan.current);
+      const deferred = panel && plan.deferred?.includes(plan.current) === true;
+      const sensitive = panel && stepIsSensitive(plan, plan.current);
       const gated = isGatedTool(name);
+      const alwaysAsk = name.startsWith(MCP_TOOL_PREFIX) || name === "schedule_task";
       // Reading a page to locate a final click must not prompt twice for that click.
-      if (
-        !gated &&
-        !(deferred && STEP_TOOLS.has(name) && !(consequential && PAGE_READS.includes(name)))
-      )
-        return false;
+      if (!gated && !(deferred && STEP_TOOLS.has(name))) return false;
       const asks: ConfirmAsk[] = [];
       if (!draftChecked && TOUCHES_PAGE.has(name)) {
         draftChecked = true;
         if (await driver.holdsDraft().catch(() => false))
           asks.push({ action: i18n.t("plan.confirmDraft") });
       }
-      const commit = await confirmAction(
-        { id: request.call.id, name, args },
-        driver,
-        consequential || deferred,
-      );
-      if (commit) {
-        const key = JSON.stringify([commit.target?.origin, commit.target?.name]);
-        const covered =
-          !deferred &&
-          consequential &&
-          name === "click" &&
-          matchesReviewedClick(plan, commit.target) &&
-          reviewedClicks?.delete(key);
-        if (covered && asks[0]) {
-          // The first question protects an existing draft. Its answer cannot
-          // authorize a different button if the page changed during that wait.
-          asks[0].target = commit.target;
-        } else if (!covered && (deferred || !commit.site || !allowedSites.has(commit.site))) {
-          asks.push(commit);
+      if (alwaysAsk) {
+        const commit = await confirmAction({ id: request.call.id, name, args }, driver, false);
+        if (commit) asks.push(commit);
+      } else if (!bypass || deferred) {
+        if (!(sensitive && !deferred)) {
+          const commit = await confirmAction({ id: request.call.id, name, args }, driver, deferred);
+          if (commit) {
+            if (deferred || !commit.site || !allowedSites.has(commit.site)) asks.push(commit);
+          } else if (deferred) {
+            asks.push({ action: plan.steps[plan.current]! });
+          }
         }
-      } else if (deferred) {
-        asks.push({ action: plan.steps[plan.current]! });
       }
       pendingConfirmAsks.set(request.operationId, asks);
       return asks.length > 0;
@@ -968,58 +1029,64 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
       const asks = pendingConfirmAsks.get(call.operationId) ?? [];
       const base = approvedPlan;
       if (!base) return { type: "stop" };
-      const deferred = base.deferred?.includes(base.current);
-      for (const { action, site, target } of asks) {
-        const allowSite = !deferred && site;
-        const outcome = (await callbacks.onPlanApproval?.({
-          ...base,
-          reapproval: false,
-          action,
-          ...(target?.origin ? { actionOrigin: target.origin } : {}),
-          ...(allowSite ? { site: allowSite } : {}),
-        })) ?? { approved: true };
-        if (signal.aborted) return { type: "stop" };
-        if (!outcome.approved) {
-          const note = outcome.feedback?.trim();
-          log.info(`${call.call.name} declined by user`);
-          if (panel) {
-            base.declined = [base.current];
-            base.completed = base.completed?.filter((i) => i !== base.current);
-            publish(base);
-          }
-          callbacks.onStep?.({
-            tool: call.call.name,
-            summary: i18n.t("errors.stepDeclined"),
-            ok: false,
-            args: call.arguments,
-            detail: action,
-          });
-          batchCancelled = cancelledAfterFailure(call.call.name);
-          return {
-            type: "deny",
-            message: JSON.stringify({
-              error: i18n.t("errors.stepDeclinedModel", {
-                note: note ? `Their note: ${note} ` : "",
+      const deferred = base.deferred?.includes(base.current) === true;
+      parkedStep = base.current;
+      try {
+        for (const { action, site, target } of asks) {
+          const outcome = (await callbacks.onPlanApproval?.({
+            ...base,
+            reapproval: false,
+            action,
+            ...(target?.origin ? { actionOrigin: target.origin } : {}),
+            ...(site ? { site } : {}),
+          })) ?? { approved: true };
+          if (signal.aborted) return { type: "stop" };
+          if (!outcome.approved) {
+            const note = outcome.feedback?.trim();
+            log.info(`${call.call.name} declined by user`);
+            if (panel) {
+              base.declined = [base.current];
+              base.completed = base.completed?.filter((i) => i !== base.current);
+              publish(base);
+            }
+            callbacks.onStep?.({
+              tool: call.call.name,
+              summary: i18n.t("errors.stepDeclined"),
+              ok: false,
+              args: call.arguments,
+              detail: action,
+            });
+            batchCancelled = cancelledAfterFailure(call.call.name);
+            return {
+              type: "deny",
+              message: JSON.stringify({
+                error: i18n.t("errors.stepDeclinedModel", {
+                  note: note ? `Their note: ${note} ` : "",
+                }),
               }),
-            }),
-          };
+            };
+          }
+          if (
+            target &&
+            panel &&
+            !(await sameTarget(
+              driver,
+              { id: call.call.id, name: call.call.name, args: call.arguments },
+              target,
+            ))
+          ) {
+            batchCancelled = CANCELLED_PAGE_CHANGED;
+            return { type: "deny", message: CANCELLED_PAGE_CHANGED };
+          }
+          if (site && outcome.allowSite) allowedSites.add(site);
         }
-        if (
-          target &&
-          panel &&
-          !(await sameTarget(
-            driver,
-            { id: call.call.id, name: call.call.name, args: call.arguments },
-            target,
-          ))
-        ) {
-          batchCancelled = CANCELLED_PAGE_CHANGED;
-          return { type: "deny", message: CANCELLED_PAGE_CHANGED };
-        }
-        if (allowSite && outcome.allowSite) allowedSites.add(allowSite);
+      } finally {
+        parkedStep = null;
       }
       if (deferred) {
-        base.deferred = base.deferred?.filter((i) => i !== base.current);
+        const left = base.deferred?.filter((i) => i !== base.current) ?? [];
+        if (left.length) base.deferred = left;
+        else delete base.deferred;
         publish(base);
       }
       return { type: "approve" };

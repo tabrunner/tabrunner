@@ -139,6 +139,8 @@ export interface ConversationState extends ComposerDraft {
   planApproval: PendingPlanApproval | null;
   planAnswerPending: boolean;
   planAnswerFailed: boolean;
+  /** Check or uncheck a sensitive step in the live plan: allow it upfront or make it ask. */
+  setStepsAllowed: (steps: number[], allowed: boolean) => void;
   setPlanDeferred: (indices: number[]) => void;
   /** A remote MCP server asking for input mid-tool-call — the plan card's twin. */
   elicitation: ElicitationAsk | null;
@@ -287,6 +289,15 @@ export function bridgeRunHere(s: ConversationState): BridgeActive | undefined {
 /** Is a run working on THIS conversation, including a reopened panel's run. */
 export function runsHere(s: ConversationState): boolean {
   return s.status === "running" || boardRunHere(s) !== undefined;
+}
+
+/** The footer owns this one plan. A reopened panel may not have adopted its id yet. */
+export function livePlan(state: ConversationState) {
+  const started = state.status === "running" ? state.runStartedAt : boardRunHere(state)?.startedAt;
+  if (started == null || bridgeRunHere(state)) return;
+  return state.messages.findLast(
+    (m) => m.role === "plan" && (m.id === state.planMsgId || m.timestamp >= started),
+  );
 }
 
 let port: chrome.runtime.Port | null = null;
@@ -1935,6 +1946,31 @@ export const useConversationStore = create<ConversationState>((set, get) => {
       if (!planApproval || planAnswerPending || !validDeferredSteps(indices, planApproval)) return;
       set({ planApproval: { ...planApproval, deferred: [...indices] } });
       savePlanDraft();
+    },
+
+    setStepsAllowed: (steps, allowed) => {
+      const unique = [...new Set(steps)].filter((i) => Number.isInteger(i) && i >= 0);
+      const runId = currentRunId();
+      if (!unique.length || !runId) return;
+      const plan = livePlan(get());
+      if (plan) {
+        const deferred = new Set(plan.deferred ?? []);
+        for (const i of unique) {
+          if (allowed) deferred.delete(i);
+          else deferred.add(i);
+        }
+        const next = [...deferred].sort((a, b) => a - b);
+        set({
+          messages: get().messages.map((m) => {
+            if (m.id !== plan.id) return m;
+            const copy = { ...m };
+            if (next.length) copy.deferred = next;
+            else delete copy.deferred;
+            return copy;
+          }),
+        });
+      }
+      post({ type: "set_steps_allowed", runId, steps: unique, allowed });
     },
 
     approvePlan: (allowSite) => answerPlan(true, undefined, allowSite),

@@ -33,6 +33,8 @@ export interface ActiveRun {
     ask: PendingPlanApproval;
     resolve: (answer: PlanApprovalOutcome) => void;
   };
+  /** Changed by the panel's live plan checkboxes while the loop is running. */
+  setStepsAllowed?: (steps: number[], allowed: boolean) => boolean;
   elicitation?: {
     requestId: string;
     resolve: (result: { action: "accept" | "decline"; value?: Record<string, unknown> }) => void;
@@ -147,6 +149,31 @@ export function answerPlanApproval({
       : {}),
   });
   return true;
+}
+
+function validStepIndexes(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((i) => typeof i === "number" && Number.isInteger(i) && i >= 0)
+  );
+}
+
+/** Panel-only: allow or ask again for sensitive steps while a run is live. */
+export function setStepsAllowed(runId: string, steps: unknown, allowed: unknown): boolean {
+  const run = active.get(runId);
+  if (
+    !run ||
+    run.owner !== "panel" ||
+    run.controller.signal.aborted ||
+    !run.setStepsAllowed ||
+    typeof runId !== "string" ||
+    !runId ||
+    typeof allowed !== "boolean" ||
+    !validStepIndexes(steps)
+  )
+    return false;
+  return run.setStepsAllowed([...new Set(steps)], allowed);
 }
 
 export function answerElicitation(

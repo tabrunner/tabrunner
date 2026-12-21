@@ -39,9 +39,11 @@ dessas relações e não vemos esse tráfego.
 
 O TabRunner age no _seu_ navegador, com as _suas_ sessões logadas e as suas permissões. Ao aprovar
 um plano no painel lateral, você pode autorizar um pagamento, uma exclusão ou o envio de uma
-mensagem ou formulário sem nova confirmação. Desmarque a etapa se preferir decidir na hora. O
-TabRunner pode não perceber o efeito de uma ação. Não há garantia de que ele vá pedir confirmação
-em todos os casos. Você é responsável por:
+mensagem ou formulário sem nova confirmação. Quando uma etapa sensível fica desmarcada, o
+TabRunner pergunta uma vez antes de ela começar, e pergunta de novo se o plano mudar. Se você
+ativar a opção de ignorar permissões nas Configurações, as tarefas do painel rodam sem revisão do
+plano nem confirmações de ação. O TabRunner pode não perceber o efeito de uma ação. Não há garantia
+de que ele vá pedir confirmação em todos os casos. Você é responsável por:
 
 - supervisionar as execuções, principalmente em contas que podem fazer pagamentos, enviar ou
   publicar;

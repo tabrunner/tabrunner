@@ -23,6 +23,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { ReportDialog } from "@/components/ReportDialog";
 import {
   autoApprovePlan,
+  bypassPermissions,
   defaultStartUrl,
   tipsEnabled,
   walkthroughsEnabled,
@@ -185,6 +186,7 @@ function BehaviorPane() {
   const tips = useStoredItem(tipsEnabled);
   const walkthroughs = useStoredItem(walkthroughsEnabled);
   const autoApprove = useStoredItem(autoApprovePlan);
+  const bypass = useStoredItem(bypassPermissions);
   const stored = useStoredItem(defaultStartUrl);
   // Edited locally, persisted on blur — a half-typed URL must never reach a run.
   const [startUrl, setStartUrl] = useState<string | null>(null);
@@ -269,6 +271,25 @@ function BehaviorPane() {
         </div>
         <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
           {t("settings.autoApprovePlanHint")}
+        </p>
+      </section>
+
+      {/* The opt-out beside the review knob: once on, panel tasks run without
+          plan review or action confirmations. Remote MCP tools, schedules and
+          unsent-text warnings keep their own asks. */}
+      <section className="mt-8">
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+            {t("settings.bypassPermissions")}
+          </h2>
+          <Switch
+            checked={bypass}
+            onChange={(v) => void bypassPermissions.set(v)}
+            ariaLabel={t("settings.bypassPermissions")}
+          />
+        </div>
+        <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+          {t("settings.bypassPermissionsHint")}
         </p>
       </section>
 

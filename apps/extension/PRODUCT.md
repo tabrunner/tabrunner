@@ -38,13 +38,20 @@ Two claims a neighboring product cannot copy:
   paying or deleting. Then the whole plan waits for review before the first action. Turning off
   automatic starts in Settings → Behavior makes every panel plan wait.
 - Users can expand step details and request changes to several steps in one message. A revised
-  plan needs fresh approval. Approving authorizes the checked steps for this run. Unchecking a
-  step keeps it in the plan and makes TabRunner ask before doing it, even for a read.
-- Only a matching action can use an approval, once. TabRunner asks at the time if it detects a
-  new or changed commitment or can't verify the target. The model and button labels can mislead.
-- During the task, progress replaces the checkboxes. Only verified steps count as complete.
-  Users can watch the current action, token spend and elapsed time, or stop with Esc or Stop.
-  Closing the panel leaves the task running. Notifications report completion, failure or a question.
+  plan needs fresh approval. Sensitive steps carry a checkbox. A checked step can run without
+  another question for this task; an unchecked step asks once before it starts, even for a read.
+  Other steps run directly unless the action itself looks like a commitment.
+- TabRunner asks again if the plan changes a consequence or target. Remote MCP tools and creating
+  a schedule still ask separately, even in a checked step. The model and button labels can
+  mislead, so TabRunner may miss what an action will do.
+- During the task, progress replaces the checkboxes. Only verified steps count as complete. When
+  a step needs permission, the plan card collapses to the current step and shows the action with
+  Allow this step, Don't allow, a note option and a menu for a site grant or the remaining
+  sensitive steps. Users can watch the current action, token spend and elapsed time, or stop with
+  Esc or Stop. Closing the panel leaves the task running. Notifications report completion,
+  failure or a question.
+- Settings → Behavior has a bypass option that runs panel tasks without plan review or action
+  confirmations. Remote MCP tools, new schedules and warnings about unsent text still ask.
 - Distribution: the Chrome Web Store listing is the primary install (**approved 2026-08-15**);
   the GitHub Releases keyed zip (loaded unpacked) is now the fallback. Both install under one ID
   (`ilnohobdcigbmlikjbkdpbkhciephdle`, pinned via manifest `key`) — Chrome refuses to run both, so

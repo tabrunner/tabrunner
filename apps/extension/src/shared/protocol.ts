@@ -54,6 +54,12 @@ export type Command =
    */
   | ({ type: "plan_approval"; runId: string; requestId: string } & PlanApprovalOutcome)
   /**
+   * The panel changed which sensitive steps may run without asking while a
+   * panel run is live. Allowed steps leave `deferred`; steps the user unchecks
+   * go back in and ask once before they start. The run republishes its plan.
+   */
+  | { type: "set_steps_allowed"; runId: string; steps: number[]; allowed: boolean }
+  /**
    * The user answered a remote server's elicitation request mid-tool-call —
    * `value` carries the form fields it asked for, or a bare decline. Resolves
    * the run's parked wait; owner-scoped like plan_approval, since bridge and
@@ -155,11 +161,11 @@ export interface PlanPayload {
   current: number;
   /** Verified results. Only old transcripts infer progress from the cursor. */
   completed?: number[];
-  /** Consequences the model predicts, never permission to execute. */
+  /** Sensitive steps the user reviews first. A checked step is allowed upfront. */
   confirm?: number[];
   /** Exact controls the user can inspect and approve in the plan. */
   targets?: { step: number; origin: string; label: string }[];
-  /** User decisions, never taken from model output. */
+  /** Sensitive steps that ask once before they start. User choices, never model output. */
   deferred?: number[];
   declined?: number[];
 }
@@ -181,9 +187,9 @@ export interface PlanApprovalPayload extends PlanPayload {
    *  two lists. Absent when the model sent none (the diff still carries it). */
   deviationReason?: string;
   /** Set when the run is parked on one action that commits the user, not on a
-   *  plan. The card names it and asks for a yes to that action only. */
+   *  plan. The plan card shows it on the current step, asking for that step. */
   action?: string;
-  /** Displayed even when the answer can apply only to this action. */
+  /** Displayed with the action so the user sees where it runs. */
   actionOrigin?: string;
   /** The site the action is on, when "allow on this site" is on offer. */
   site?: string;
@@ -193,7 +199,7 @@ export interface PlanApprovalOutcome {
   approved: boolean;
   feedback?: string;
   deferred?: number[];
-  /** Only available on an action card offering a site grant. */
+  /** Only available on an action asking for a site grant. */
   allowSite?: boolean;
 }
 

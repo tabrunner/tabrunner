@@ -93,7 +93,7 @@ export const ptBR: Locale = {
       },
       {
         title: "Você decide quando confirmar",
-        body: "Por padrão, uma pesquisa começa na hora. Se o plano prevê o envio de um e-mail, você revisa o plano inteiro antes de começar. Peça mudanças ou aprove as etapas marcadas. Desmarque uma etapa para o TabRunner pedir sua confirmação quando chegar a ela.",
+        body: "Por padrão, uma pesquisa começa na hora. Se o plano prevê o envio de um e-mail, você revisa o plano inteiro antes de começar. Peça mudanças ou marque as etapas sensíveis que podem rodar sozinhas. Etapas sensíveis desmarcadas pedem confirmação uma vez antes de começar.",
       },
       {
         title: "MCP nos dois sentidos",
@@ -279,7 +279,7 @@ export const ptBR: Locale = {
       },
       confirm: {
         q: "Ele paga, envia ou apaga sem perguntar?",
-        a: "No painel, você aprova as etapas marcadas. Desmarque uma etapa para decidir na hora. Se o botão disser só “Enviar”, o TabRunner não consegue conferir o destinatário e pergunta de novo. Se o TabRunner identificar um pagamento ou outra ação desse tipo em uma tarefa que você delegou por MCP, o cliente deve repassar a pergunta e esperar sua resposta. No controle direto, o próprio cliente deve pedir permissão. A IA pode se enganar sobre o que um botão faz. Acompanhe as tarefas em que um erro seria difícil de desfazer.",
+        a: "No painel, as etapas sensíveis têm uma caixa de seleção. Marque uma etapa para o TabRunner fazê-la sem perguntar de novo nessa tarefa; se deixar desmarcada, ele pergunta uma vez antes de começar. As outras etapas rodam direto, a menos que a ação em si pareça um compromisso, como um botão “Enviar”. O TabRunner pergunta de novo se o plano mudar. Se o TabRunner identificar um pagamento ou outra ação desse tipo em uma tarefa que você delegou por MCP, o cliente deve repassar a pergunta e esperar sua resposta. No controle direto, o próprio cliente deve pedir permissão. A IA pode se enganar sobre o que um botão faz. Acompanhe as tarefas em que um erro seria difícil de desfazer.",
       },
       stop: {
         q: "Como paro uma execução?",

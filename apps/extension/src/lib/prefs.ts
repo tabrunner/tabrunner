@@ -54,3 +54,8 @@ export const walkthroughsEnabled = defineItem<boolean>("walkthroughsEnabled", tr
 /** Start routine plans right away. A planned commitment still needs review,
  * and an unexpected action still needs permission at the point of execution. */
 export const autoApprovePlan = defineItem<boolean>("autoApprovePlan", true);
+
+/** Run panel tasks without plan review or action confirmations. Remote MCP
+ * tools, schedules and unsent-text warnings still ask. Off by default, so a
+ * sensitive step keeps asking until the user chooses to skip that. */
+export const bypassPermissions = defineItem<boolean>("bypassPermissions", false);

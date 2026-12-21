@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { runAgentLoop } from "../loop";
+import { runAgentLoop, type RunPermissions } from "../loop";
 import type { BrowserDriver } from "@/modules/browser";
 import type { SnapshotResult } from "@/modules/browser/snapshot";
+import type { McpRunSnapshot } from "@/modules/mcp";
 import type { ChatProvider, ToolCall } from "@/modules/providers/types";
 import type { PlanApprovalPayload, PlanPayload } from "@/shared/protocol";
 
@@ -71,7 +72,12 @@ async function run(
   label: string,
   clickArgs: Record<string, unknown>,
   answer: { approved: boolean; feedback?: string },
-  page: { mode?: "adopted" | "own"; draft?: boolean; twice?: boolean } = {},
+  page: {
+    mode?: "adopted" | "own";
+    draft?: boolean;
+    twice?: boolean;
+    bypass?: boolean;
+  } = {},
 ) {
   const clicks: string[] = [];
   const asks: PlanApprovalPayload[] = [];
@@ -82,6 +88,7 @@ async function run(
     driver: makeDriver(label, clicks, page.draft),
     task: "order it",
     autoApprovePlan: true,
+    ...(page.bypass ? { bypassPermissions: true } : {}),
     ...(page.mode ? { mode: page.mode } : {}),
     signal: new AbortController().signal,
     callbacks: {
@@ -226,15 +233,30 @@ describe("reviewed steps in the panel", () => {
     return { clicks, asks, states };
   }
 
-  it("reviews the whole plan before any action, then covers only one matching click", async () => {
+  it("reviews the plan, leaves sensitive steps asking by default, and allows a step for good once allowed", async () => {
     const { clicks, asks } = await exercise(
       [[first], [next], [send], [send]],
-      [{ approved: true }],
+      [{ approved: true }, { approved: true }],
     );
     expect(asks).toHaveLength(2);
-    expect(asks[0]).toMatchObject({ title: proposal.title, confirm: [1], reapproval: false });
+    expect(asks[0]).toMatchObject({
+      title: proposal.title,
+      confirm: [1],
+      deferred: [1],
+      reapproval: false,
+    });
     expect(asks[1]?.action).toContain(label);
-    expect(clicks).toEqual(["click"]);
+    expect(clicks).toEqual(["click", "click"]);
+  });
+
+  it("runs every action in a sensitive step the user checked upfront", async () => {
+    const { clicks, asks } = await exercise(
+      [[first], [next], [send], [send]],
+      [{ approved: true, deferred: [] }],
+    );
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({ confirm: [1], deferred: [1] });
+    expect(clicks).toEqual(["click", "click"]);
   });
 
   it("can defer every step including a read and asks only once at each one", async () => {
@@ -251,60 +273,61 @@ describe("reviewed steps in the panel", () => {
       proposal.steps[0],
       `Click “${label}”`,
     ]);
-    expect(asks[2]?.site).toBeUndefined();
+    expect(asks[2]?.site).toBe("shop.example.com");
     expect(clicks).toEqual(["click"]);
-    expect(states.at(-1)).toMatchObject({ completed: [0], deferred: [] });
+    expect(states.at(-1)).toMatchObject({ completed: [0] });
+    expect(states.at(-1)?.deferred).toBeUndefined();
   });
 
-  it("blocks old batches, keeps the right unchecked row after an edit and won't skip a refusal", async () => {
+  it("returns a plan with changes to the model and starts a fresh review with the revised steps", async () => {
     const revised = call("plan", {
       title: "Read invoices",
       steps: ["Read April", "Read the invoice"],
       current: 0,
     });
     const goto = call("click", { ref: "e1", commits: false, plan_step: 1 });
-    const { clicks, asks, states } = await exercise(
-      [
-        [first, goto],
-        [revised],
-        [call("plan", { ...revised.args, current: 2, completed_steps: [1] }), goto],
-        [goto],
-        [goto],
-        [next],
-        [send],
-      ],
-      [
-        { approved: false, feedback: "Add April first and remove sending", deferred: [0] },
-        { approved: true, deferred: [1] },
-        { approved: false },
-      ],
-      { label: "Open" },
+    const { clicks, asks } = await exercise(
+      [[first, goto], [revised]],
+      [{ approved: false, feedback: "Add April first and remove sending" }],
     );
-    expect(asks).toHaveLength(3);
-    expect(asks[1]).toMatchObject({ deferred: [1], steps: revised.args.steps });
-    expect(asks[2]?.action).toBe("Click “Open”");
+    expect(asks).toHaveLength(2);
+    expect(asks[0]).toMatchObject({ confirm: [1], deferred: [1] });
+    expect(asks[1]).toMatchObject({
+      steps: revised.args.steps,
+      reapproval: false,
+      title: "Read invoices",
+    });
+    expect(asks[1]?.deferred).toBeUndefined();
+    expect(asks[1]?.confirm).toBeUndefined();
     expect(clicks).toEqual([]);
-    expect(states.at(-1)).toMatchObject({ current: 1, completed: [], declined: [1] });
   });
 
-  it.each([
-    { label: "Send invoice to someone-else@example.com" },
-    { label: "Send" },
-    { host: () => "other.example.com" },
-    { inForm: true },
-  ])("asks again when the reviewed action can't be verified: %o", async (options) => {
-    const { clicks, asks } = await exercise([[first], [next], [send]], [{ approved: true }], {
-      ...options,
-      always: true,
-    });
+  it("blocks a batch that skips a deferred step and keeps asking for it", async () => {
+    const skip = call("plan", { ...proposal, current: 2, completed_steps: [0] });
+    const { clicks, asks, states } = await exercise(
+      [[first], [skip, send], [send]],
+      [{ approved: true }, { approved: true }],
+    );
     expect(asks).toHaveLength(2);
-    expect(asks[1]?.action).toBeTruthy();
+    expect(asks[0]).toMatchObject({ deferred: [1] });
+    expect(asks[1]?.action).toContain(label);
+    expect(states.some((state) => state.current === 1 && state.completed?.includes(0))).toBe(true);
+    expect(clicks).toEqual(["click"]);
+  });
+
+  it("marks a declined step and never runs its action", async () => {
+    const { clicks, asks, states } = await exercise(
+      [[first], [next], [send]],
+      [{ approved: true }, { approved: false, feedback: "don't send it" }],
+    );
+    expect(asks).toHaveLength(2);
     expect(clicks).toEqual([]);
+    expect(states.at(-1)).toMatchObject({ declined: [1] });
   });
 
   it("does not act on a target that changed while the user reviewed the question", async () => {
     let page = "shop.example.com";
-    const { clicks } = await exercise(
+    const { clicks, asks } = await exercise(
       [[first], [next], [send]],
       [{ approved: true, deferred: [1] }, { approved: true }],
       {
@@ -315,6 +338,8 @@ describe("reviewed steps in the panel", () => {
         },
       },
     );
+    expect(asks).toHaveLength(2);
+    expect(asks[1]?.action).toContain(label);
     expect(clicks).toEqual([]);
   });
 
@@ -322,17 +347,21 @@ describe("reviewed steps in the panel", () => {
     const hosts = ["shop.example.com", "other.example.com"];
     const { clicks, asks } = await exercise(
       [[first], [next], [send]],
-      [{ approved: true }, { approved: true }],
+      [{ approved: true }, { approved: true }, { approved: true }],
       {
         draft: true,
         host: () => hosts.shift() ?? "other.example.com",
       },
     );
-    expect(asks[1]?.action).toContain("text you typed");
+    expect(asks.map((ask) => ask.action)).toEqual([
+      undefined,
+      "Work on this page. It has text you typed that is not sent yet.",
+      `Click “${label}”`,
+    ]);
     expect(clicks).toEqual([]);
   });
 
-  it("never borrows the other copy's grant for a duplicate step", async () => {
+  it("keeps each approval on its own step when two steps repeat the same wording", async () => {
     const repeated = call("plan", {
       ...proposal,
       steps: [label, label],
@@ -343,12 +372,18 @@ describe("reviewed steps in the panel", () => {
       ],
     });
     const click = call("click", { ...send.args, plan_step: 0 });
+    const move = call("plan", { ...repeated.args, current: 1, completed_steps: [0] });
+    const nextClick = call("click", { ...send.args, plan_step: 1 });
     const { clicks, asks } = await exercise(
-      [[repeated], [click], [click]],
-      [{ approved: true, deferred: [0] }, { approved: true }],
+      [[repeated], [click], [click], [move], [nextClick]],
+      [{ approved: true }, { approved: true }, { approved: true }],
     );
-    expect(asks).toHaveLength(3);
-    expect(clicks).toEqual(["click"]);
+    expect(asks.map((ask) => ask.action)).toEqual([
+      undefined,
+      `Click “${label}”`,
+      `Click “${label}”`,
+    ]);
+    expect(clicks).toEqual(["click", "click", "click"]);
   });
 
   it("does not inherit a send permission from history or apply a checkbox to the wrong action", async () => {
@@ -488,10 +523,14 @@ describe("site grants on a reviewed consequential step", () => {
   it("clears an earlier site grant when a new plan goes to review", async () => {
     const calls: string[] = [];
     const asks: PlanApprovalPayload[] = [];
-    const openPlan = call("plan", { steps, current: 0, confirm_steps: [] });
+    const openPlan = call("plan", { steps: ["Buy the item"], current: 0, confirm_steps: [] });
     const buy = call("click", { ref: "e1", commits: true, plan_step: 0 });
-    const review = call("plan", { ...proposal.args, current: 1 });
-    const next = call("click", { ref: "e1", commits: false, plan_step: 1 });
+    const review = call("plan", {
+      steps: ["Buy the item", "Read terms"],
+      current: 0,
+      confirm_steps: [1],
+    });
+    const next = call("click", { ref: "e1", commits: true, plan_step: 0 });
     await runAgentLoop({
       owner: "panel",
       task: "apply",
@@ -511,6 +550,244 @@ describe("site grants on a reviewed consequential step", () => {
     expect(asks[0]?.site).toBe("elevenlabs.io");
     expect(asks[1]?.action).toBeUndefined();
     expect(asks[2]?.action).toBe("Click “Next”");
+    expect(asks[2]?.site).toBe("elevenlabs.io");
     expect(calls).toEqual(["click", "click"]);
+  });
+});
+
+function remoteTool(calls: string[]): McpRunSnapshot {
+  return {
+    tools: [
+      {
+        name: "mcp__crm__delete_contact",
+        description: "Delete a contact",
+        params: { type: "object", properties: {} },
+      },
+    ],
+    handle: {
+      resolve: () => ({
+        session: {
+          callTool: async (toolName) => {
+            calls.push(toolName);
+            return { isError: false, content: [] };
+          },
+        },
+        ref: { serverId: "crm", serverName: "crm", toolName: "delete_contact" },
+      }),
+      close: async () => {},
+    },
+    failures: [],
+  };
+}
+
+describe("bypass permissions", () => {
+  const proposal = call("plan", {
+    steps: ["Read the bill", "Pay the bill"],
+    current: 0,
+    confirm_steps: [1],
+  });
+  const afterRead = call("plan", {
+    ...proposal.args,
+    current: 1,
+    completed_steps: [0],
+  });
+  const pay = call("click", { ref: "e1", commits: true, plan_step: 1 });
+
+  it("skips plan review and page-action asks for a panel run", async () => {
+    const calls: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const states: PlanPayload[] = [];
+    await runAgentLoop({
+      provider: scriptedProvider([[proposal], [afterRead], [pay]]),
+      driver: makeDriver("Pay bill", calls),
+      task: "pay it",
+      owner: "panel",
+      mode: "own",
+      autoApprovePlan: false,
+      bypassPermissions: true,
+      signal: new AbortController().signal,
+      callbacks: {
+        onPlan: (state) => states.push(structuredClone(state)),
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: false };
+        },
+      },
+    });
+    expect(asks).toEqual([]);
+    expect(calls).toEqual(["click"]);
+    expect(states.at(-1)?.confirm).toEqual([1]);
+    expect(states.at(-1)?.deferred).toBeUndefined();
+  });
+
+  it("still asks before a remote MCP tool", async () => {
+    const sent: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const routine = call("plan", { steps: ["Look up the contact"], current: 0 });
+    await runAgentLoop({
+      provider: scriptedProvider([[routine], [call("mcp__crm__delete_contact", { id: "42" })]]),
+      driver: makeDriver("Next", [], false),
+      task: "delete the contact",
+      owner: "panel",
+      mode: "own",
+      bypassPermissions: true,
+      mcp: remoteTool(sent),
+      signal: new AbortController().signal,
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: false };
+        },
+      },
+    });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]?.action).toContain("delete_contact");
+    expect(sent).toEqual([]);
+  });
+
+  it("still asks before creating a schedule", async () => {
+    const calls: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const routine = call("plan", { steps: ["Schedule the check"], current: 0 });
+    await runAgentLoop({
+      provider: scriptedProvider([[routine], [call("schedule_task", { task: "Check inbox" })]]),
+      driver: makeDriver("Next", calls),
+      task: "check my inbox at 9",
+      owner: "panel",
+      mode: "own",
+      bypassPermissions: true,
+      signal: new AbortController().signal,
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: false };
+        },
+      },
+    });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]?.action).toBe("Schedule this task: Check inbox");
+  });
+
+  it("still warns before touching a page with an unsent draft", async () => {
+    const { asks, clicks } = await run(
+      "Next",
+      { commits: false },
+      { approved: true },
+      {
+        mode: "adopted",
+        draft: true,
+        bypass: true,
+      },
+    );
+    expect(asks.map((ask) => ask.action)).toEqual([
+      "Work on this page. It has text you typed that is not sent yet.",
+    ]);
+    expect(clicks).toEqual(["click"]);
+  });
+
+  it("does not turn off asks for scheduled runs", async () => {
+    const calls: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const routine = call("plan", { steps: ["Pay the bill"], current: 0 });
+    await runAgentLoop({
+      provider: scriptedProvider([[routine], [call("click", { ref: "e1", commits: true })]]),
+      driver: makeDriver("Pay bill", calls),
+      task: "pay it",
+      owner: "schedule",
+      mode: "own",
+      bypassPermissions: true,
+      signal: new AbortController().signal,
+      callbacks: {
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return { approved: false };
+        },
+      },
+    });
+    expect(asks).toHaveLength(1);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("live step permissions", () => {
+  const label = "Send invoice to billing@example.com";
+  const proposal = call("plan", {
+    steps: ["Read the cart", label],
+    current: 0,
+    confirm_steps: [1],
+  });
+  const afterRead = call("plan", {
+    ...proposal.args,
+    current: 1,
+    completed_steps: [0],
+  });
+  const send = call("click", { ref: "e1", commits: true, plan_step: 1 });
+
+  async function live(
+    answerFor: (ask: PlanApprovalPayload) => { approved: boolean; deferred?: number[] },
+    beforeSend: (control: RunPermissions) => boolean[],
+  ) {
+    const clicks: string[] = [];
+    const asks: PlanApprovalPayload[] = [];
+    const states: PlanPayload[] = [];
+    const results: boolean[] = [];
+    let control: RunPermissions | undefined;
+    const inner = scriptedProvider([[proposal], [afterRead], [send]]);
+    let turn = 0;
+    const provider: ChatProvider = {
+      async *stream(...args) {
+        turn++;
+        if (turn === 3 && control) results.push(...beforeSend(control));
+        yield* inner.stream(...args);
+      },
+    };
+    await runAgentLoop({
+      provider,
+      driver: makeDriver(label, clicks),
+      task: "send it",
+      owner: "panel",
+      mode: "own",
+      autoApprovePlan: true,
+      signal: new AbortController().signal,
+      onPermissions: (permissions) => {
+        control = permissions;
+      },
+      callbacks: {
+        onPlan: (state) => states.push(structuredClone(state)),
+        onPlanApproval: async (ask) => {
+          asks.push(ask);
+          return answerFor(ask);
+        },
+      },
+    });
+    return { clicks, asks, states, results };
+  }
+
+  it("allows a sensitive step before it starts and ignores non-sensitive steps", async () => {
+    const { clicks, asks, states, results } = await live(
+      () => ({ approved: true }),
+      (control) => [
+        control.setStepsAllowed([0], true),
+        control.setStepsAllowed([1], true),
+        control.setStepsAllowed([1], true),
+      ],
+    );
+    expect(results).toEqual([false, true, false]);
+    expect(asks).toHaveLength(1);
+    expect(clicks).toEqual(["click"]);
+    expect(states.at(-1)?.deferred).toBeUndefined();
+  });
+
+  it("makes an allowed step ask again when it is unchecked before it starts", async () => {
+    const { clicks, asks, states } = await live(
+      (ask) => (ask.action === undefined ? { approved: true, deferred: [] } : { approved: true }),
+      (control) => [control.setStepsAllowed([1], false)],
+    );
+    expect(asks).toHaveLength(2);
+    expect(asks[0]).toMatchObject({ deferred: [1] });
+    expect(asks[0]?.action).toBeUndefined();
+    expect(asks[1]?.action).toContain(`Click “${label}”`);
+    expect(clicks).toEqual(["click"]);
+    expect(states.at(-1)?.deferred).toBeUndefined();
   });
 });

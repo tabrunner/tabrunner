@@ -51,7 +51,12 @@ import {
 } from "@/modules/conversation/conversations";
 import type { Message } from "@/modules/conversation/types";
 import { hostnameOf } from "@/lib/format";
-import { autoApprovePlan, defaultStartUrl, walkthroughsEnabled } from "@/lib/prefs";
+import {
+  autoApprovePlan,
+  bypassPermissions,
+  defaultStartUrl,
+  walkthroughsEnabled,
+} from "@/lib/prefs";
 import { abortable, bounded } from "@/lib/race";
 import { createLogger, truncate } from "@/lib/logger";
 import type {
@@ -601,6 +606,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
       // Bridge tasks start without a plan card but stop for consequential actions.
       const autoApprove =
         owner === "bridge" || (owner === "panel" && (await autoApprovePlan.get()));
+      const bypass = owner === "panel" && (await bypassPermissions.get());
       const wire = await runAgentLoop({
         provider,
         driver,
@@ -610,6 +616,10 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         modelId: resolvedProvider.model,
         owner,
         ...(autoApprove ? { autoApprovePlan: true } : {}),
+        ...(bypass ? { bypassPermissions: true } : {}),
+        onPermissions: (permissions) => {
+          run.setStepsAllowed = permissions.setStepsAllowed;
+        },
         ...(mcp.tools.length > 0 ? { mcp } : {}),
         ...(recorder ? { recorder } : {}),
         ...(jev ? { jev } : {}),
@@ -826,6 +836,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
       runFailed = true;
       emit({ type: "error", message, unexpected: true });
     } finally {
+      run.setStepsAllowed = undefined;
       for (const remove of removeListeners.splice(0)) remove();
       await reopening;
       // Finalize before releasing this run's capture sessions.

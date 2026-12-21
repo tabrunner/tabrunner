@@ -11,28 +11,19 @@ const log = createLogger("confirm-step");
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-/** What a card says, and the site it can be allowed on (clicks, Enter and scripts). */
+/** What an ask says, and the site it can be allowed on (clicks, Enter and scripts). */
 export interface ConfirmAsk {
   action: string;
   site?: string;
   target?: RefTarget;
 }
 
-/** A generic Send button, an editable form or a price alone can't prove what will be sent. */
-export function matchesReviewedClick(plan: PlanPayload, target: RefTarget | undefined): boolean {
-  const expected = plan.targets?.find((t) => t.step === plan.current);
-  if (!expected || !target || target.inForm || target.paysByCard) return false;
-  return (
-    expected.origin === target.origin &&
-    plan.steps.indexOf(expected.label) === plan.steps.lastIndexOf(expected.label) &&
-    expected.label === target.name &&
-    expected.label === plan.steps[plan.current] &&
-    // Require an explicit recipient, file name or record identifier, not a verb alone.
-    /(?:\S+@\S+\.\S+|\S+\.[a-zA-Z]{2,8}\b|#\d+\b)/u.test(target.name)
-  );
+/** A plan step the user must allow: the model marked it, or it reads like a commitment. */
+export function stepIsSensitive(plan: PlanPayload, index: number): boolean {
+  return plan.confirm?.includes(index) === true || labelCommits(plan.steps[index] ?? "");
 }
 
-/** The person may have switched pages or edited the target while the card was open. */
+/** The person may have switched pages or edited the target while the ask was open. */
 export async function sameTarget(
   driver: BrowserDriver,
   call: ToolCall,
@@ -53,9 +44,9 @@ export async function sameTarget(
 }
 
 /**
- * Whether this call must wait for the user's yes, and the line the card shows
- * for it. Called before the action runs, so it can only look: one page read for
- * a click, one tab lookup for a script, and never a model call.
+ * Whether this call must wait for the user's yes, and the line the plan card
+ * shows for it. Called before the action runs, so it can only look: one page
+ * read for a click, one tab lookup for a script, and never a model call.
  *
  * Three independent reasons, any one is enough:
  * - the model said the action `commits` (its own word, the main signal);
@@ -67,7 +58,8 @@ export async function sameTarget(
  * The label check can only add a card, never remove one the model asked for.
  * A click or Enter on a readable page carries the site it targets, and a script
  * carries the driven tab's host. A remote tool or a schedule has no page to
- * scope an allowance to, so those always ask.
+ * scope an allowance to, so those always ask. A sensitive plan step that the
+ * user allowed ahead skips this check: the step is the permission.
  */
 export async function confirmAction(
   call: ToolCall,
@@ -94,7 +86,6 @@ export async function confirmAction(
     };
   }
   if (name !== "click" && name !== "press_key") return null;
-
   // Only Enter (alone or with a modifier) submits; Tab and Escape never do, so
   // the page read is skipped for them unless the model said otherwise.
   const enter = name === "press_key" && /^enter$/i.test(text(args.key));

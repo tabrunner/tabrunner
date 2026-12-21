@@ -8,6 +8,7 @@ import {
   listActiveRuns,
   answerPlanApproval,
   answerElicitation,
+  setStepsAllowed,
   type ActiveRun,
 } from "@/modules/agent/active-runs";
 import {
@@ -346,6 +347,13 @@ export default defineBackground(() => {
             chrome.notifications.clear(`tabrunner-plan:${answering.conversationId}`);
             notifiedPlanFor = null;
           }
+          break;
+        }
+
+        case "set_steps_allowed": {
+          const run = getRunById(msg.runId);
+          if (run?.owner !== "panel") break;
+          setStepsAllowed(msg.runId, msg.steps, msg.allowed);
           break;
         }
 

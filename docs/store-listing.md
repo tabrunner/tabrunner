@@ -160,12 +160,11 @@ Works on Chrome and other Chromium-based browsers.
 
 GUARDRAILS
 
-Approving a plan authorizes the checked steps for this task. Uncheck a step to have TabRunner
-ask when it gets there. To review every plan, go to Settings > Behavior and turn off the option
-to start without review.
+In the plan review, sensitive steps carry a checkbox. Check a step to let TabRunner do it
+without asking again for that task. Leave it unchecked and TabRunner asks once before it starts.
+To review every plan, go to Settings > Behavior and turn off the option to start without review.
 
-TabRunner asks if it spots a new payment, a different recipient or a click it can't match to
-your approval. It can misread a button, so watch tasks you can't undo.
+TabRunner asks again if the plan changes. It can misread a button, so watch tasks you can't undo.
 
 Stop is real — Esc or the Stop button ends the task on the spot; anything you've already typed
 becomes the next task.
@@ -252,13 +251,13 @@ Funciona no Chrome e em outros navegadores baseados em Chromium.
 
 LIMITES E CONTROLE
 
-Ao aprovar o plano, você autoriza as etapas marcadas só para essa tarefa. Desmarque uma etapa
-para o TabRunner pedir sua confirmação quando chegar a ela. Para revisar todos os planos,
-vá a Configurações > Comportamento e desative a opção de começar sem revisão.
+Na revisão do plano, as etapas sensíveis têm uma caixa de seleção. Marque uma etapa para o
+TabRunner fazê-la sem perguntar de novo nessa tarefa. Deixe desmarcada para o TabRunner perguntar
+uma vez antes de começar. Para revisar todos os planos, vá a Configurações > Comportamento e
+desative a opção de começar sem revisão.
 
-O TabRunner pede confirmação se notar um pagamento imprevisto ou uma mudança de destinatário.
-Também pergunta se não conseguir conferir se o clique é o mesmo que você aprovou. A IA pode se
-enganar sobre o que um botão faz. Acompanhe as tarefas em que um erro seria difícil de desfazer.
+O TabRunner pergunta de novo se o plano mudar. A IA pode se enganar sobre o que um botão faz.
+Acompanhe as tarefas em que um erro seria difícil de desfazer.
 
 Parar é parar mesmo — Esc ou o botão Parar encerra a tarefa na hora; o que você já tiver
 digitado vira a próxima tarefa.
@@ -349,13 +348,13 @@ Funciona en Chrome y otros navegadores basados en Chromium.
 
 LÍMITES Y CONTROL
 
-Al aprobar el plan, autorizas los pasos marcados solo para esa tarea. Desmarca un paso para que
-TabRunner te pida permiso cuando llegue a él. Si prefieres revisar todos los planes, ve a
-Configuración > Comportamiento y desactiva la opción de empezar sin revisión.
+Al revisar el plan, los pasos sensibles llevan una casilla. Marca un paso para que TabRunner lo
+haga sin volver a preguntarte en esa tarea. Déjalo desmarcado para que TabRunner te pida permiso
+una vez antes de empezar. Si prefieres revisar todos los planes, ve a Configuración >
+Comportamiento y desactiva la opción de empezar sin revisión.
 
-TabRunner te pide permiso si detecta un pago imprevisto o un cambio de destinatario, o si no
-puede comprobar que el clic coincide con lo que aprobaste. La IA puede equivocarse sobre lo que
-hace un botón. Supervisa las tareas en las que te costaría corregir un error.
+TabRunner vuelve a preguntar si el plan cambia. La IA puede equivocarse sobre lo que hace un
+botón. Supervisa las tareas en las que te costaría corregir un error.
 
 Detener es detener — Esc o el botón Detener termina la tarea al instante; lo que ya hayas
 escrito se convierte en la siguiente tarea.

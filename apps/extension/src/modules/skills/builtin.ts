@@ -49,7 +49,7 @@ Every saved skill also runs as its own command. Typing \`/invoice-download shopp
 Settings opens from the panel's gear menu ("All settings").
 
 - **General**: theme and language.
-- **Behavior**: plan review, status widget visibility, background-start page and tips toggle.
+- **Behavior**: plan review, bypass permissions, status widget visibility, background-start page and tips toggle.
 - **Schedules**: tasks that run on their own: one-shot, daily at a fixed time, or every N minutes, with optional weekday filter and active-hours window. Each schedule owns one conversation, so a recurring run can read what it did last time. "Run now", open its conversation, delete, all from its row.
 - **Knowledge**: standing instructions for every chat plus remembered facts, editable and deletable. Instructions headed \`## site:\` load only on runs starting there.
 - **Skills**: the saved instructions library: create, edit, import (URL, GitHub repo, pasted markdown), export, site-scope, enable/disable.
@@ -61,10 +61,11 @@ The marketing site with install steps and screenshots is tabrunner.app.
 ## Reviewing a plan in the side panel
 
 - By default, plans start right away unless TabRunner spots an action like sending, paying or deleting. Then it asks you to review the whole plan before it starts. To review every plan, go to Settings → Behavior and turn off the option to start without review.
-- Expand a step for details. Use the step menu to request a change or removal. Each request goes into the same draft. Edit it and send once, then review the revised plan. For example: "Use April in step 1. Send it to accounting in step 3."
-- All steps start checked. Approving the plan authorizes the checked steps for this task. Uncheck a step to have TabRunner ask before doing it. It stays in the plan. Uncheck all to decide one step at a time. If you decline, TabRunner won't try that action again.
-- A matching click can use your approval once. If TabRunner spots a new payment, a different recipient or a click it can't match to your approval, it asks again. It also asks before each remote MCP tool call and before creating a schedule. Scheduled tasks run later without another plan review, but before one pays, sends, deletes or submits anything, or calls a remote MCP tool, it stops and waits for your OK. The toolbar icon shows "?" until you answer in the side panel, and a notification appears when the panel is closed.
-- Once work starts, progress replaces the checkboxes. Only verified steps count as complete. Expand the plan in chat history to see which steps you declined.
+- Expand a step for details. Type your requested changes in the composer and send once, then review the revised plan. For example: "Use April in step 1. Send it to accounting in step 3."
+- Sensitive steps carry a checkbox and start unchecked. Check a step to let TabRunner do it without asking again for that task. Leave it unchecked and TabRunner asks once before the step starts; once allowed, the step can run for the rest of the task. Use Allow all or Ask before each step to switch them together. If you decline, TabRunner won't try that action again.
+- TabRunner asks again if the plan changes, and before each remote MCP tool call and before creating a schedule. Scheduled tasks run later without another plan review, but before one pays, sends, deletes or submits anything, or calls a remote MCP tool, it stops and waits for your OK. The toolbar icon shows "?" until you answer in the side panel, and a notification appears when the panel is closed.
+- Once work starts, progress replaces the checkboxes. When a step needs permission, the plan card collapses to the current step and shows the action. Choose Allow this step, Don't allow, add a note, or open the menu for a site grant or to allow all sensitive steps. Only verified steps count as complete. Expand the plan in chat history to see which steps you declined.
+- Settings → Behavior has a bypass option that skips plan review and action confirmations for panel tasks. Remote MCP tools, new schedules and warnings about unsent text still ask.
 
 ## Troubleshooting
 
