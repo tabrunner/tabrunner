@@ -258,6 +258,8 @@ export interface TaskContext {
    * wherever they happened to be.
    */
   submitPage?: SubmitPage;
+  /** The tabs this run opens close when it finishes, so it must not promise the user an open page. */
+  closesTabs?: boolean;
   /**
    * This run is a schedule firing, and this is which one. Without the id the
    * model can only guess at its own identity among the listed schedules by
@@ -287,7 +289,7 @@ export interface TaskContext {
  * invoice" are unanswerable without a real anchor.
  */
 export function buildTaskMessage(task: string, pageContent: string, ctx: TaskContext = {}): string {
-  const { previousTabs, mode, scheduleId, submitPage, standingPlan } = ctx;
+  const { previousTabs, mode, scheduleId, submitPage, closesTabs, standingPlan } = ctx;
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
     now.getDate(),
@@ -325,6 +327,11 @@ export function buildTaskMessage(task: string, pageContent: string, ctx: TaskCon
   if (submitPage) {
     parts.push(
       `The user sent this message while viewing "${submitPage.title}" (${submitPage.url}), which may just be where they happened to be typing. Treat it as a hint: if the request is plainly about THAT page, switch_tab to it first (list_tabs finds the id); otherwise keep working here.`,
+    );
+  }
+  if (closesTabs) {
+    parts.push(
+      "Tabs you opened for this task close by themselves when it finishes. Never tell the user a page is open for them. Put what they need, links included, in your done summary.",
     );
   }
   // Naming the schedule is what makes this run able to end itself: "cancel the

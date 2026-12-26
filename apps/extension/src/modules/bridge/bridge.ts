@@ -5,7 +5,7 @@ import { getActiveProvider } from "@/modules/providers";
 import { providerDisplayName } from "@/modules/providers/presets";
 import { credentialStatus, isOAuthProvider } from "@/modules/providers/status";
 import type { BridgeActive } from "@/shared/protocol";
-import { BridgeClient, BridgeError } from "./client";
+import { BridgeClient, BridgeError, closeLeftoverTabs } from "./client";
 import { BRIDGE_LEASE_MS } from "./config";
 import { BRIDGE_PROTOCOL_VERSION } from "./protocol";
 import type { BridgeProviderInfo, BridgeRequest, DaemonMessage } from "./protocol";
@@ -91,6 +91,9 @@ export class Bridge {
       if (method === "closeClient") {
         this.retired.add(clientId);
         await this.drainClient(clientId);
+        await closeLeftoverTabs(clientId).catch((error: unknown) =>
+          log.warn("could not close a finished client's tabs", String(error)),
+        );
         this.respond(request, { ok: true });
         return;
       }

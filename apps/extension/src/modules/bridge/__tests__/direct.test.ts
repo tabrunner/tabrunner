@@ -25,7 +25,8 @@ vi.mock("@/modules/agent/tools", () => ({
   formatSuccessSummary: () => "did the thing",
   formatDetail: () => undefined,
 }));
-vi.mock("@/modules/browser", () => ({
+vi.mock("@/modules/browser", async () => ({
+  OpenedTabs: (await import("@/modules/browser/opened-tabs")).OpenedTabs,
   createDriver: (_tabId: number, options: DriverOptions) => {
     drivers.push(options);
     return {};
@@ -93,8 +94,9 @@ beforeEach(() => {
   });
   Object.assign(chrome, {
     tabs: {
-      query: () => {
-        queried++;
+      query: ({ currentWindow }: chrome.tabs.QueryInfo) => {
+        // Only a lookup of the page the user is on. Watching what is on screen adopts nothing.
+        if (currentWindow) queried++;
         return Promise.resolve([{ id: 7, windowId: 1, title: "Inbox", url: "https://user.test/" }]);
       },
       create: ({ url }: { url: string }) => {
@@ -107,6 +109,8 @@ beforeEach(() => {
         removed.push(id);
         return Promise.resolve();
       },
+      onCreated: { addListener: () => {}, removeListener: () => {} },
+      onActivated: { addListener: () => {}, removeListener: () => {} },
       onRemoved: {
         addListener: (listener: (tabId: number) => void) => removedListeners.add(listener),
         removeListener: (listener: (tabId: number) => void) => removedListeners.delete(listener),
@@ -319,6 +323,14 @@ describe("DirectSession page results", () => {
     await direct.start("follow up", "Editor", { background: true }, "chat-a");
     expect(created).toHaveLength(2);
     expect(direct.drivenTab).toBe(43);
+  });
+
+  it("goes back to the last page when its tab has closed", async () => {
+    storedTabs.set("chat-a", [{ tabId: 5, title: "App", url: "https://app.test/orders" }]);
+    vi.spyOn(chrome.tabs, "get").mockRejectedValueOnce(new Error("No tab with id: 5."));
+    const direct = session();
+    await direct.start("follow up", "Editor", { background: true }, "chat-a");
+    expect(created).toEqual(["https://app.test/orders"]);
   });
 
   it("awaits tab-switch indicators and records the newly driven tab", async () => {

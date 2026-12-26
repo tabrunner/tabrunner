@@ -9,6 +9,7 @@ import {
   createDriver,
   hideAgentIndicator,
   isRestrictedUrl,
+  OpenedTabs,
   releaseBrowserOwner,
   showAgentIndicator,
   waitForLoad,
@@ -48,6 +49,8 @@ export class DirectSession {
     private readonly onClose?: (run: ActiveRun) => void,
     /** The client's secrets, shared with its delegated runs. */
     private readonly secrets = new Map<string, string>(),
+    /** The client's own tabs, shared with its delegated runs. The client decides when they close. */
+    private readonly openedTabs = new OpenedTabs(ownerId),
   ) {}
 
   private tabId: TabId | null = null;
@@ -56,6 +59,7 @@ export class DirectSession {
   private sessionDriver: BrowserDriver | null = null;
   private claim: ActiveRun | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
+  private stopWatchingTabs: (() => void) | null = null;
   private readonly serialize = createWriteQueue();
   private readonly onTabRemoved = (tabId: number): void => {
     if (tabId !== this.tabId) return;
@@ -88,6 +92,7 @@ export class DirectSession {
       trackRunningRun(run, goal);
       try {
         chrome.tabs.onRemoved.addListener(this.onTabRemoved);
+        this.stopWatchingTabs = this.openedTabs.watch();
         const { tabId, opened, starter } = await this.pickTab(where, run);
         run.controller.signal.throwIfAborted();
         this.unactedTabId = opened ? tabId : null;
@@ -156,6 +161,8 @@ export class DirectSession {
     const run = this.claim;
     if (!run) return;
     chrome.tabs.onRemoved.removeListener(this.onTabRemoved);
+    this.stopWatchingTabs?.();
+    this.stopWatchingTabs = null;
     this.clearIdle();
     run.controller.abort();
     run.readsClosed = true;
@@ -210,23 +217,26 @@ export class DirectSession {
       if (isRestrictedUrl(tab.url)) throw new Error(i18n.t("errors.restrictedPage"));
       return adopt(tab.id, tab.status === "loading", false);
     }
+    let priorUrl: string | undefined;
     if (!where.url && !where.newTab) {
       const { tabs } = await getThreadTabsFor(run.conversationId);
-      const priorId = tabs[0]?.tabId;
-      if (priorId !== undefined) {
-        const tab = await chrome.tabs.get(priorId).catch(() => null);
-        if (tab?.id !== undefined && !isRestrictedUrl(tab.url)) {
-          return adopt(tab.id, tab.status === "loading", false);
-        }
+      const prior = tabs[0];
+      const tab =
+        prior?.tabId === undefined ? null : await chrome.tabs.get(prior.tabId).catch(() => null);
+      if (tab?.id !== undefined && !isRestrictedUrl(tab.url)) {
+        return adopt(tab.id, tab.status === "loading", false);
       }
+      // The tab closed after the last task: its page is still where the chat left off.
+      if (!tab && prior && !isRestrictedUrl(prior.url)) priorUrl = prior.url;
     }
-    const url = where.url || (await defaultStartUrl.get()) || defaultStartUrl.fallback;
+    const url = where.url || priorUrl || (await defaultStartUrl.get()) || defaultStartUrl.fallback;
     if (isRestrictedUrl(url)) throw new Error(i18n.t("errors.restrictedPage"));
     run.controller.signal.throwIfAborted();
     const tab = await chrome.tabs.create({ active: false, url });
     if (tab.id === undefined) throw new Error(i18n.t("errors.noActiveTab"));
     try {
-      return await adopt(tab.id, true, true, !where.url && !where.newTab);
+      await this.openedTabs.add(tab.id);
+      return await adopt(tab.id, true, true, !where.url && !where.newTab && !priorUrl);
     } catch (error) {
       await chrome.tabs.remove(tab.id).catch(() => {});
       this.unactedTabId = null;
@@ -249,6 +259,8 @@ export class DirectSession {
     return createDriver(initialTabId, {
       ownerId: run.id,
       openedTab: opened,
+      onOpen: (id) => this.openedTabs.add(id),
+      onNewTabLink: (url, from) => this.openedTabs.expect(url, from),
       onSwitch: async (tab) => {
         const previous = this.tabId;
         this.tabId = tab.id;

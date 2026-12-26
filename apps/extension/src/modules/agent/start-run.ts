@@ -12,6 +12,7 @@ import {
   claimTab,
   clearAgentWait,
   createDriver,
+  OpenedTabs,
   releaseBrowserOwner,
   hideAgentIndicator,
   isRestrictedUrl,
@@ -115,6 +116,10 @@ export interface StartRunOptions {
   /** A specific open tab, never replaced with a fresh page if it is gone. */
   tabId?: number;
   newTab?: boolean;
+  /** The MCP client's own tabs, closed once its task is done. Schedules get theirs here. */
+  openedTabs?: OpenedTabs;
+  /** Leave this task's tabs open for the user. An answer inherits the asking task's choice. */
+  keepOpen?: boolean;
   /** The answer picked this exact tab. Never wait on the old question again. */
   answerQuestion?: boolean;
   /** Streams run events to the client — the panel port or the bridge's WS. */
@@ -395,6 +400,14 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
     }
     unstartedTabId = opened ? tab.id : undefined;
     claimTab(run.id, tab.id);
+    const openedTabs =
+      opts.openedTabs ?? (owner === "schedule" ? new OpenedTabs(opts.ownerId) : undefined);
+    if (openedTabs) {
+      if (!opts.answerQuestion) await openedTabs.setKeepOpen(opts.keepOpen === true);
+      if (opened) await openedTabs.add(tab.id);
+      removeListeners.push(openedTabs.watch());
+    }
+    const closesTabs = openedTabs !== undefined && !(await openedTabs.keepsOpen());
     run.controller.signal.throwIfAborted();
     currentTabId = tab.id;
     markRunningTab(run.id, tab.id, tab.windowId);
@@ -436,6 +449,8 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
       // moving the user's screen. Nobody watching, nothing moves: that is what
       // walking away buys, whether it was chosen at send time or mid-run.
       activateOnSwitch: isPanelOpen,
+      onOpen: (id) => openedTabs?.add(id),
+      onNewTabLink: (url, from) => openedTabs?.expect(url, from),
       onSwitch: (info) => {
         if (drivenTabId !== info.id) trackIndicator(hideAgentIndicator(drivenTabId));
         drivenTabId = info.id;
@@ -636,6 +651,7 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
         contextWindow,
         previousTabs: previousTabs.length > 0 ? previousTabs : undefined,
         mode: target.resumed === true ? "continued" : adopted ? "adopted" : "own",
+        ...(closesTabs ? { closesTabs } : {}),
         ...(target.submitPage ? { submitPage: target.submitPage } : {}),
         ...(tab.url ? { startUrl: tab.url } : {}),
         drainInjected: () => run.injectedQueue.splice(0, run.injectedQueue.length),
@@ -889,31 +905,22 @@ export async function startAgentRun(opts: StartRunOptions): Promise<StartRunResu
       // glanced at is not where the conversation now lives.
       if (discardRejectedOpened || discardUnusedStarter) {
         await discardRunTab(tab.id);
-      } else if (planRejected) {
-        // "No, don't touch this" names no outcome: keep the tab's record and
-        // close nothing.
-        await persistDrivenTabFor(conversationId, drivenTabId, lostPage());
       } else {
         await persistDrivenTabFor(conversationId, drivenTabId, lostPage());
-        const outcome = runFailed ? "failed" : endedOnQuestion ? "question" : "done";
-        // An unattended run's own tab is scratch space, not a result. Nobody
-        // asked for it and nobody is looking at it, so leaving one behind per
-        // fire means an hourly schedule buries the browser inside a day — the
-        // answer lives in the transcript and the notification, which is where
-        // the user actually goes for it. Only ever the tab this run created
-        // (`opened`), never a tab it switched into, which is the user's.
-        //
-        // Kept on any other ending: a failure is worth looking at, a parked
-        // question needs the page state its answer will come back to, and a
-        // user who hit Stop is taking the tab over.
-        if (
-          owner === "schedule" &&
-          opened &&
-          outcome === "done" &&
-          !run.controller.signal.aborted
-        ) {
-          await discardRunTab(tab.id);
-        }
+      }
+      // Tabs opened for an MCP client or a schedule are scratch space, not a
+      // result. Nobody is looking at them, so one left behind per task buries the
+      // browser inside a day. The answer lives in the transcript. Only tabs
+      // TabRunner opened, never one it switched into, which is the user's.
+      //
+      // Kept on any other ending: a failure is worth looking at, a parked
+      // question needs the page state its answer will come back to, and a user
+      // who hit Stop is taking the tab over.
+      if (openedTabs && !endedOnQuestion) {
+        await openedTabs.settle({
+          done: !runFailed && !run.controller.signal.aborted,
+          runId: run.id,
+        });
       }
     }
   } catch (e) {

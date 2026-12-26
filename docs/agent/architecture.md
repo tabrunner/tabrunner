@@ -31,7 +31,8 @@ first message, a lock whose tab died (its url seeds the own-tab fallback), a res
 When a run opens a starter tab of its own and switches away (`switch_tab`), calls `open_tab`
 before acting on it (`openTab` navigates the starter tab in place), or ends without ever
 acting on the default start page, the unused starter tab is closed so no dead start-page tab
-is left behind.
+is left behind. MCP and schedule runs also close every other tab they opened once they finish
+well. [bridge.md](bridge.md#closing-tabs) has the rules.
 
 A saved tab takes priority only while its page is usable. Chrome error pages can retain a
 normal HTTPS URL, so run start checks that a page script can run before reusing or adopting

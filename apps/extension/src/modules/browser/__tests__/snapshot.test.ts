@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { generateSnapshot, refClickPoint } from "../snapshot-script";
+import { generateSnapshot, pageHoldsDraft, refClickPoint } from "../snapshot-script";
 import type { SnapshotOptions } from "../snapshot-script";
 
 function setupDOM(html: string) {
@@ -354,8 +354,34 @@ describe("refClickPoint", () => {
     expect(refClickPoint("e1")).toEqual({ x: 30, y: 15 });
   });
 
+  it.each([
+    [`target="_blank"`, "https://a.test/next"],
+    [`target="_self"`, undefined],
+    ["", undefined],
+  ])("says which address a link with %s opens in a new tab", (target, newTabUrl) => {
+    const link = setup(`<a href="https://a.test/next" ${target}>Next</a>`);
+    link.getBoundingClientRect = box(5, 5, 50, 20);
+    document.elementFromPoint = () => link;
+    expect(refClickPoint("e1")?.newTabUrl).toBe(newTabUrl);
+  });
+
   it("returns null for a ref the page no longer holds", () => {
     setup(`<button>Go</button>`);
     expect(refClickPoint("e99")).toBeNull();
+  });
+});
+
+describe("pageHoldsDraft", () => {
+  it.each([
+    ["a half-written note", `<textarea>Dear Ana</textarea>`, true],
+    ["an empty note", `<textarea></textarea>`, false],
+    ["Google's search box", `<textarea role="combobox">flights</textarea>`, false],
+    ["a site search", `<form role="search"><textarea>flights</textarea></form>`, false],
+    ["code shown read-only", `<textarea readonly>const a = 1;</textarea>`, false],
+  ])("%s", (_name, html, holds) => {
+    setupDOM(html);
+    document.querySelector("textarea")!.getBoundingClientRect = () =>
+      ({ width: 100, height: 20 }) as DOMRect;
+    expect(pageHoldsDraft()).toBe(holds);
   });
 });
