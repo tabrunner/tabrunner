@@ -25,7 +25,7 @@ export async function captureSnapshot(
 export async function resolveRefPoint(
   tabId: TabId,
   ref: string,
-): Promise<{ x: number; y: number }> {
+): Promise<{ x: number; y: number; newTabUrl?: string }> {
   const result = await runInPage(tabId, refClickPoint, [ref]);
 
   if (!result) {

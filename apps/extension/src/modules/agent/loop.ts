@@ -185,6 +185,8 @@ export interface LoopOptions {
   owner?: RunOwner;
   recorder?: RunRecorder;
   scheduleId?: string;
+  /** The tabs this run opens close when it finishes. See TaskContext. */
+  closesTabs?: boolean;
   jev?: JevConnection;
   /** An MCP client's secrets: page keys reach the model as hidden-N, typed markers become values. */
   secrets?: Map<string, string>;
@@ -505,6 +507,7 @@ export async function runAgentLoop(opts: LoopOptions): Promise<ChatMessage[]> {
     mode,
     ...(submitPage ? { submitPage } : {}),
     ...(scheduleId ? { scheduleId } : {}),
+    ...(opts.closesTabs ? { closesTabs: true } : {}),
     ...(standingPlan?.length ? { standingPlan } : {}),
   });
 

@@ -137,6 +137,10 @@ export interface DriverOptions {
    * on-page badge and the panel's driving chip with it.
    */
   onSwitch?: (tab: TabInfo) => void | Promise<void>;
+  /** Fires when the run opens a tab of its own, before the page loads. */
+  onOpen?: (tabId: TabId) => void | Promise<void>;
+  /** Fires right before a click on a link that opens `url` in a new tab. */
+  onNewTabLink?: (url: string, fromTabId: TabId) => void;
   /**
    * May a switched-to tab be brought to the front? Asked at every switch, not
    * at run start: "is someone watching" is a fact that changes mid-run — the
@@ -176,7 +180,14 @@ export async function listOpenTabs(): Promise<TabInfo[]> {
 }
 
 export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserDriver {
-  const { ownerId, onSwitch, activateOnSwitch = () => true, openedTab = false } = opts;
+  const {
+    ownerId,
+    onSwitch,
+    onOpen,
+    onNewTabLink,
+    activateOnSwitch = () => true,
+    openedTab = false,
+  } = opts;
   claimTab(ownerId, initialTabId);
   let current = initialTabId;
   let unactedTabId: TabId | null = openedTab ? initialTabId : null;
@@ -234,7 +245,8 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
     async click(ref) {
       const tabId = current;
       await ensureAttached(ownerId, tabId);
-      const { x, y } = await resolveRefPoint(tabId, ref);
+      const { x, y, newTabUrl } = await resolveRefPoint(tabId, ref);
+      if (newTabUrl) onNewTabLink?.(newTabUrl, tabId);
       // The click is a coordinate, so whatever sits at it wins, including our
       // own marks. Keep one target through the lookup and trusted input.
       await withMarksClickThrough(tabId, () => clickAt(tabId, x, y));
@@ -392,6 +404,7 @@ export function createDriver(initialTabId: TabId, opts: DriverOptions): BrowserD
       const tab = await chrome.tabs.create({ url, active: false });
       if (tab.id === undefined) throw new Error(i18n.t("errors.tabOpenFailed"));
       claimTab(ownerId, tab.id);
+      await onOpen?.(tab.id);
       await waitForLoad(tab.id);
       return driver.switchTab(tab.id);
     },

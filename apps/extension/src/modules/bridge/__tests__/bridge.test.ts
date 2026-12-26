@@ -26,6 +26,7 @@ const sent: ExtensionMessage[] = [];
 const runs = new Map<string, { opts: StartRunOptions; run: ActiveRun; finish: () => void }>();
 const claims = new Map<number, string>();
 const parkedChats = new Set<string>();
+const removed: number[] = [];
 const capture = vi.fn((tabId: number) => Promise.resolve(`data:image/jpeg;base64,${tabId}`));
 const executeTool = vi.fn((..._args: unknown[]) =>
   Promise.resolve({ ok: true, data: { pageContent: "button" } }),
@@ -88,7 +89,8 @@ vi.mock("@/modules/conversation/transcript", () => ({
     }
   },
 }));
-vi.mock("@/modules/browser", () => ({
+vi.mock("@/modules/browser", async () => ({
+  OpenedTabs: (await import("@/modules/browser/opened-tabs")).OpenedTabs,
   createDriver: () => ({}),
   claimTab: (owner: string, tabId: number) => {
     if (claims.has(tabId) && claims.get(tabId) !== owner) throw new Error("tab in use");
@@ -176,6 +178,7 @@ beforeEach(() => {
   appended.mockClear();
   executeTool.mockClear();
   nextTab = 20;
+  removed.length = 0;
   activeProvider = null;
   Object.assign(chrome, {
     tabs: {
@@ -183,7 +186,12 @@ beforeEach(() => {
       create: () => Promise.resolve({ id: nextTab++ }),
       get: (id: number) =>
         Promise.resolve({ id, windowId: 1, title: `Tab ${id}`, url: `https://${id}.test/` }),
-      remove: () => Promise.resolve(),
+      remove: (id: number) => {
+        removed.push(id);
+        return Promise.resolve();
+      },
+      onCreated: { addListener: () => {}, removeListener: () => {} },
+      onActivated: { addListener: () => {}, removeListener: () => {} },
       onRemoved: { addListener: () => {}, removeListener: () => {} },
     },
   });
@@ -303,6 +311,16 @@ describe("Bridge client ownership", () => {
     await finish(a.runId);
     expect(runs.has(q2.runId)).toBe(true);
     expect(getOwnerRun("bridge", "a")?.id).toBe(q2.runId);
+  });
+
+  it("tells the run whether to leave its tabs open", async () => {
+    new Bridge().start();
+    const a = await begin("a");
+    expect(runs.get(a.runId)?.opts.keepOpen).toBe(false);
+    request("b", "b-keep", "run", { task: "open the report", keepOpen: true });
+    const b = (await response("b-keep")).result as { runId: string };
+    expect(runs.get(b.runId)?.opts.keepOpen).toBe(true);
+    expect(runs.get(b.runId)?.opts.openedTabs).toBeDefined();
   });
 
   it("answers only the caller's current question once", async () => {
@@ -521,6 +539,54 @@ describe("Bridge direct sessions and screenshots", () => {
     expect(getOwnerRun("bridge", "b")?.controller.signal.aborted).toBe(false);
     const resumed = await begin("a", "delegate-after-closed-tab");
     expect(resumed.conversationId).toBe(direct.conversationId);
+  });
+
+  async function drive(clientId: string) {
+    request(clientId, `${clientId}-start`, "browserStart", { goal: "g", url: "https://a.test/" });
+    return (await response(`${clientId}-start`)).result as { runId: string };
+  }
+
+  it("closes its tab on browser_end, and leaves it open when asked", async () => {
+    new Bridge().start();
+    const a = await drive("a");
+    request("a", "a-end", "browserEnd", {}, a.runId);
+    expect((await response("a-end")).result).toEqual({ ok: true, closedTabs: 1 });
+    expect(removed).toEqual([20]);
+
+    const b = await drive("b");
+    request("b", "b-end", "browserEnd", { keepOpen: true }, b.runId);
+    expect((await response("b-end")).result).toEqual({ ok: true, closedTabs: 0 });
+    request("b", "b-close", "closeClient");
+    await response("b-close");
+    expect(removed).toEqual([20]);
+  });
+
+  it("leaves an idle session's tab open until browser_end or the client closes", async () => {
+    new Bridge().start();
+    const a = await drive("a");
+    await drive("b");
+    for (let i = 0; i < 11; i++) {
+      socket.onMessage?.({ type: "ping", clientIds: ["a", "b"] });
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(getOwnerRun("bridge", "a")).toBeNull();
+    expect(removed).toEqual([]);
+    request("a", "late-end", "browserEnd", {}, a.runId);
+    expect((await response("late-end")).result).toEqual({ ok: true, closedTabs: 1 });
+    request("b", "b-close", "closeClient");
+    await response("b-close");
+    expect(removed).toEqual([20, 21]);
+  });
+
+  it("does not close the page the user stopped", async () => {
+    const bridge = new Bridge();
+    bridge.start();
+    const a = await drive("a");
+    bridge.stopFromPanel(a.runId);
+    await vi.advanceTimersByTimeAsync(0);
+    request("a", "end-after-stop", "browserEnd", {}, a.runId);
+    expect((await response("end-after-stop")).error?.code).toBe("stale-run");
+    expect(removed).toEqual([]);
   });
 
   it("does not hide unrelated Chrome metadata errors", async () => {

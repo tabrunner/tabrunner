@@ -18,7 +18,7 @@ import {
 import type { QueuedRun } from "@/modules/agent/run-queue";
 import { startAgentRun } from "@/modules/agent/start-run";
 import { listOpenTabs } from "@/modules/browser/driver";
-import { isAttached, screenshot, tabOwner } from "@/modules/browser";
+import { isAttached, OpenedTabs, screenshot, tabOwner } from "@/modules/browser";
 import {
   appendMessageTo,
   getConversationMeta,
@@ -57,6 +57,7 @@ export class BridgeClient {
     private readonly onActivity: () => void,
   ) {
     this.thread = bridgeThread(id);
+    this.openedTabs = new OpenedTabs(id);
     this.direct = new DirectSession(
       id,
       (run) => {
@@ -68,6 +69,7 @@ export class BridgeClient {
         this.clearActivity(run.id);
       },
       this.secrets,
+      this.openedTabs,
     );
   }
 
@@ -77,7 +79,10 @@ export class BridgeClient {
    */
   private readonly secrets = new Map<string, string>();
   private readonly serialize = createWriteQueue();
+  private readonly openedTabs: OpenedTabs;
   private readonly direct: DirectSession;
+  /** The latest direct session, until someone stops it. browser_end still answers after it idles out. */
+  private directRunId: string | null = null;
   private readonly thread: ReturnType<typeof bridgeThread>;
   private status: BridgeStatus = emptyStatus();
   private active: BridgeActive | null = null;
@@ -166,11 +171,13 @@ export class BridgeClient {
           this.secrets.set(name, value);
           return { value };
         }
-        case "browserEnd":
-          this.requireActive(runId);
-          if (!this.direct.open) throw staleRun();
+        case "browserEnd": {
+          this.requireCurrent(runId);
+          if (runId !== this.directRunId) throw staleRun();
           await this.direct.end();
-          return { ok: true };
+          await this.openedTabs.setKeepOpen(params.keepOpen === true);
+          return { ok: true, closedTabs: await this.openedTabs.settle({ done: true }) };
+        }
         case "newConversation":
           return this.newConversation(runId);
         case "compact":
@@ -188,6 +195,7 @@ export class BridgeClient {
     run.controller.abort(reason);
     run.injectedQueue.length = 0;
     if (this.direct.run === run) {
+      this.directRunId = null;
       void this.direct
         .end()
         .catch((error: unknown) => log.warn("direct cleanup failed", String(error)));
@@ -373,6 +381,7 @@ export class BridgeClient {
           attached,
           target,
           questionRunId !== undefined,
+          params.keepOpen === true,
         );
         this.launched = running;
         void running.finally(() => {
@@ -398,6 +407,7 @@ export class BridgeClient {
     images: string[] | undefined,
     target: ReturnType<typeof tabTarget>,
     answerQuestion: boolean,
+    keepOpen: boolean,
   ): Promise<void> {
     const writer = new TranscriptWriter(conversationId);
     const emit = (event: Event) => {
@@ -416,6 +426,8 @@ export class BridgeClient {
         images,
         ...target,
         answerQuestion,
+        openedTabs: this.openedTabs,
+        keepOpen,
         secrets: this.secrets,
         onActionApproval: ({ action, site }) => {
           const run = getRunById(runId);
@@ -486,6 +498,7 @@ export class BridgeClient {
       );
       const run = this.direct.run;
       if (!run || this.closed) throw staleRun();
+      this.directRunId = run.id;
       this.status = newRunStatus(conversationId, run.id);
       this.setActivity("direct", client, run.id, conversationId);
       this.publish({ type: "started", runId: run.id, conversationId });
@@ -595,6 +608,7 @@ export class BridgeClient {
       );
     }
     await this.direct.end();
+    this.directRunId = null;
     const conversationId = await this.thread.get();
     if (conversationId) {
       const pending = getPendingQuestion(conversationId);
@@ -602,6 +616,8 @@ export class BridgeClient {
         throw new BridgeError("run-in-progress", i18n.t("errors.questionAlreadyAnswered"));
       }
     }
+    // The old chat is over, so nothing will come back to its pages.
+    await this.openedTabs.settle({ done: true });
     await this.thread.set(null);
     this.status = emptyStatus();
     return { ok: true };
@@ -670,6 +686,17 @@ export class BridgeClient {
       event,
     });
   }
+}
+
+/**
+ * The MCP session is over and its id never comes back. Takes the id and not the client, because
+ * a worker restart may have dropped the client. A question the user can still answer in the panel
+ * keeps its pages.
+ */
+export async function closeLeftoverTabs(clientId: string): Promise<void> {
+  const conversationId = await bridgeThread(clientId).get();
+  const asking = conversationId !== null && getPendingQuestion(conversationId) !== undefined;
+  await new OpenedTabs(clientId).dispose({ close: !asking });
 }
 
 function staleRun(): BridgeError {

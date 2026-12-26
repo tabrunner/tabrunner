@@ -78,7 +78,8 @@ function formatStatus(status: BridgeStatus): string {
       break;
   }
 
-  if (status.driving) {
+  // A finished task's tab has usually closed, so its id would send the client to a dead tab.
+  if (status.driving && status.state !== "done") {
     lines.push(
       `tab: ${status.driving.title || "(untitled)"} (tab ${status.driving.tabId}, window ${status.driving.windowId})`,
     );
@@ -257,15 +258,23 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
       ),
   };
 
+  const keepOpenInput = z
+    .boolean()
+    .optional()
+    .describe(
+      "Leave the tabs TabRunner opened open for the user. Set true when they asked to see the page or will carry on in it, or when your next task needs what is on it now (a filled form, a filtered list). Omit otherwise: the tabs close when the work is done.",
+    );
+
   server.registerTool(
     "run",
     {
       ...labels("Run a browser task", ACTS),
       description:
-        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at. Never write a password or key in the task: write <secret>NAME</secret> with its name from the project's .env (or one you saved), and TabRunner types the value without anyone seeing it. Keys the task meets come back as <secret>hidden-N</secret>: save one to the project's .env with save_secret.",
+        "Give TabRunner a task to do in the user's real Chrome, with their existing logins and sessions to navigate, read pages, click, type, fill forms and extract data. Describe the goal in plain language, as you would to a person; TabRunner plans and executes the steps itself. Returns immediately: follow the task with get_status. By default the task works in its own background tab (reusing this chat's tab while it lives, or opening url / the start page) and leaves the user's current page alone; pass background: false only when the task is explicitly about what the user is looking at. Tabs it opened close when the task is done, unless you pass keep_open: true. The user's own tabs are never closed. Never write a password or key in the task: write <secret>NAME</secret> with its name from the project's .env (or one you saved), and TabRunner types the value without anyone seeing it. Keys the task meets come back as <secret>hidden-N</secret>: save one to the project's .env with save_secret.",
       inputSchema: {
         task: z.string().describe("What to do, in plain language."),
         ...tabInputs,
+        keep_open: keepOpenInput,
         images: z
           .array(
             z.object({
@@ -279,7 +288,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           ),
       },
     },
-    async ({ task, url, tab_id, new_tab, background, images }, extra) =>
+    async ({ task, url, tab_id, new_tab, background, keep_open, images }, extra) =>
       withLink(async () => {
         const result = await link.request<{
           runId: string;
@@ -293,6 +302,7 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
           ...(background === undefined ? {} : { background }),
           ...(tab_id === undefined ? {} : { tabId: tab_id }),
           ...(new_tab ? { newTab: true } : {}),
+          ...(keep_open ? { keepOpen: true } : {}),
           ...(images?.length
             ? { images: images.map((i) => `data:${i.mimeType};base64,${i.data}`) }
             : {}),
@@ -897,12 +907,18 @@ export function createBridgeServer(link: ClientBridgeLink): McpServer {
     {
       ...labels("Stop driving", MANAGES),
       description:
-        "Close this client's direct-control session and remove its on-page badge. Call it when you're done. Other clients and the panel keep their own tasks. A session left open expires after a few idle minutes.",
+        "Close this client's direct-control session, remove its on-page badge and close the tabs TabRunner opened for it. Call it when you're done. Pass keep_open: true to leave those tabs open. The user's own tabs, the tab on their screen and a page with unsent text always stay open. Other clients and the panel keep their own tasks. A session left open expires after a few idle minutes and leaves its tabs open, so you can still call this to close them.",
+      inputSchema: { keep_open: keepOpenInput },
     },
-    async () =>
+    async ({ keep_open }) =>
       withLink(async () => {
-        await link.request("browserEnd");
-        return text("Done driving. Your direct-control session is closed.");
+        const { closedTabs = 0 } = await link.request<{ closedTabs?: number }>(
+          "browserEnd",
+          keep_open ? { keepOpen: true } : {},
+        );
+        const closed =
+          closedTabs > 0 ? ` Closed ${closedTabs} ${closedTabs === 1 ? "tab" : "tabs"}.` : "";
+        return text(`Done driving. Your direct-control session is closed.${closed}`);
       }),
   );
 

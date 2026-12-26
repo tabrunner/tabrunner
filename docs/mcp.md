@@ -160,17 +160,17 @@ The name can be a `hidden-N` from a page, a name you saved, or a name in the pro
 
 ## The tools
 
-| Tool                                        | What it does                                                                                                                                                                                 |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `health`                                    | Is TabRunner reachable? Reports the connection, the extension id and version, and the fix when something's off. Call it first.                                                               |
-| `run(task, ...)`                            | Give TabRunner a task and get a run id. Choose the tab with the options below. Extra tasks queue when this client is busy or all four task slots are taken. Images are base64 data URLs.     |
-| `get_status(wait?, waitSeconds?)`           | Follow this client's task and queue. Blocks until something changes by default, so you do not need to poll on a timer. Other clients' steps, questions and queued tasks are not included.    |
-| `answer(text?, confirmation_id?, approve?)` | Reply on the same tab. Use `text` for a question or `confirmation_id` and `approve` for a specific action.                                                                                   |
-| `steer(text)`                               | Drop a note into a running task, such as a correction or an extra constraint. It lands between tool calls; the run doesn't restart.                                                          |
-| `stop(runId?)`                              | Stop this client's current task, or pass one of its queued run ids to cancel that exact task. Later queued tasks are kept. Other clients, panel tasks and schedules are untouched.           |
-| `screenshot()`                              | Capture this client's live task or direct session, even in a background tab. Fails if it has no claimed, attached page. It never captures another client's page or an unrelated visible tab. |
-| `new_conversation()`                        | Start a fresh chat for this client. Closes its direct session, but refuses while its delegated work is active or queued. Stop those tasks first. Other clients' chats are unchanged.         |
-| `compact()`                                 | Summarize this client's chat for later tasks. Nothing is deleted from history. Refuses while this chat has active or queued work.                                                            |
+| Tool                                        | What it does                                                                                                                                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `health`                                    | Is TabRunner reachable? Reports the connection, the extension id and version, and the fix when something's off. Call it first.                                                                                                                               |
+| `run(task, ...)`                            | Give TabRunner a task and get a run id. Choose the tab with the options below. Its tabs close when it finishes, unless you pass `keep_open: true`. Extra tasks queue when this client is busy or all four task slots are taken. Images are base64 data URLs. |
+| `get_status(wait?, waitSeconds?)`           | Follow this client's task and queue. Blocks until something changes by default, so you do not need to poll on a timer. Other clients' steps, questions and queued tasks are not included.                                                                    |
+| `answer(text?, confirmation_id?, approve?)` | Reply on the same tab. Use `text` for a question or `confirmation_id` and `approve` for a specific action.                                                                                                                                                   |
+| `steer(text)`                               | Drop a note into a running task, such as a correction or an extra constraint. It lands between tool calls; the run doesn't restart.                                                                                                                          |
+| `stop(runId?)`                              | Stop this client's current task, or pass one of its queued run ids to cancel that exact task. Later queued tasks are kept. Other clients, panel tasks and schedules are untouched.                                                                           |
+| `screenshot()`                              | Capture this client's live task or direct session, even in a background tab. Fails if it has no claimed, attached page. It never captures another client's page or an unrelated visible tab.                                                                 |
+| `new_conversation()`                        | Start a fresh chat for this client. Closes its direct session and the tabs TabRunner opened for the old chat, but refuses while its delegated work is active or queued. Stop those tasks first. Other clients' chats are unchanged.                          |
+| `compact()`                                 | Summarize this client's chat for later tasks. Nothing is deleted from history. Refuses while this chat has active or queued work.                                                                                                                            |
 
 ### Driving it yourself
 
@@ -193,7 +193,7 @@ opens a direct-control session, and every `browser_*` tool drives the real tab:
 | `browser_press_key(key)`                              | `Enter`, `Escape`, `Tab`, an arrow.                                                                                                                                           |
 | `browser_scroll(direction, amount?)`                  | Content below the fold isn't in a snapshot until you scroll to it.                                                                                                            |
 | `browser_tabs(query?)` / `browser_switch_tab(tab_id)` | Find another tab (`query` keeps only titles and URLs that contain it), re-target every later action at it.                                                                    |
-| `browser_end()`                                       | Hand the browser back.                                                                                                                                                        |
+| `browser_end(keep_open?)`                             | Hand the browser back and close the tabs TabRunner opened. `keep_open: true` leaves them.                                                                                     |
 
 Direct actions use the same browser tools as the agent. `browser_tabs` can list tabs before a task or direct session starts.
 
@@ -214,6 +214,27 @@ before your next ref.
 - Pass `new_tab: true` to open the start page in a new background tab, or `url` to open a specific page in one.
 
 Use one target at a time. If another task owns the tab, stop that task or choose a different tab.
+
+### When tabs close
+
+TabRunner closes the tabs it opened once the work is done: when a `run` finishes, or when you call
+`browser_end()`. A follow-up in the same chat opens the last page again, but filters, scroll and
+half-filled forms are gone.
+
+Pass `keep_open: true` to `run` or `browser_end` when the user wants to see the page, or when your
+next task needs what is on it now. Those tabs then belong to the user, and TabRunner never closes them.
+
+These tabs stay open without asking:
+
+- Every tab the user opened, even if a task worked in it.
+- The tab on the user's screen.
+- A page with text that was typed and not sent.
+- The page of a task that failed, was stopped or is waiting for an answer.
+- The page of a direct session that expired. Call `browser_end()` to close it.
+
+When the MCP client closes, TabRunner also closes what is left from failed, stopped or expired work.
+A page waiting for an answer stays. A tab that a page opens with its own script, not with a link, is
+not tracked and stays open too.
 
 **Direct control has no ask_user.** TabRunner's policy of stopping before consequential actions
 lives in its system prompt, and driving directly takes that prompt out of the loop. Paying, sending

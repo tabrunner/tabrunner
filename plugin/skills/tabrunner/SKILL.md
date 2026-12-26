@@ -64,7 +64,7 @@ Driving yourself:
 | `browser_press_key(key)`                          | `Enter`, `Escape`, `Tab`, an arrow.                                                             |
 | `browser_scroll(direction, amount?)`              | Below the fold isn't in a snapshot until you scroll to it.                                      |
 | `browser_tabs(query?)` / `browser_switch_tab(id)` | Find another tab (filter it with `query`) and re-target every later action at it.               |
-| `browser_end()`                                   | Hand the browser back. Always call it when you're done.                                         |
+| `browser_end(keep_open?)`                         | Hand the browser back and close the tabs TabRunner opened. Always call it when you're done.     |
 
 **Passwords and keys go by name.** Never write a value into `run`, `text` or your reply. Write
 `<secret>STAGING_PASSWORD</secret>` in a `run` task, with a name from the project's `.env`, and
@@ -79,6 +79,8 @@ that, never on a ref you read two actions ago. Pass `snapshot: false` to get onl
 result (far fewer tokens), then call `browser_snapshot` before your next ref.
 
 **Choose a tab.** For `run` and `browser_start`, omit the tab options to reuse the chat's live tab. Use `browser_tabs(query)` and pass `tab_id` to use another open tab without reloading it. Pass `background: false` for the current Chrome tab, `new_tab: true` for a new tab at the start page, or `url` for a new tab at that address.
+
+**Tabs close when the work is done.** TabRunner closes the tabs it opened when a `run` finishes or you call `browser_end`. Pass `keep_open: true` when the user asked to see the page or will carry on in it, or when your next task needs what is on it now (a filled form, a filtered list). Do not pass it by habit: every tab you keep is one the user has to close. The user's own tabs, the one on their screen and a page with unsent text always stay open. After a plain finish, don't tell the user a page is open. Give them the link.
 
 **Driving means the guardrail is yours.** TabRunner stops to ask before paying, sending on the
 user's behalf, deleting, or submitting. But that rule lives in _its_ model, which you have just

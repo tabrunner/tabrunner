@@ -633,6 +633,11 @@ try {
       savedEnv.includes(`SMOKE_PASSWORD=${secretValue}`) &&
       savedEnv.includes(`NEW_KEY='${pageKey}'`),
   );
+  const end = call(second.client, "browser_end", { keep_open: true });
+  const endRequest = await request("browserEnd");
+  check("browser_end can leave its tabs open", endRequest.params.keepOpen === true);
+  reply(endRequest, { ok: true, closedTabs: 0 });
+  await end;
   const click = call(second.client, "browser_click", { ref: "e1", snapshot: false });
   const clickRequest = await request("browserAct");
   check(

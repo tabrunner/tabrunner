@@ -1,6 +1,7 @@
 export { createDriver } from "./driver";
 export type { BrowserDriver } from "./driver";
 export { focusTab, revealTab } from "./focus-tab";
+export { OpenedTabs } from "./opened-tabs";
 export {
   showAgentIndicator,
   hideAgentIndicator,

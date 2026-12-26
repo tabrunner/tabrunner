@@ -143,8 +143,35 @@ the agent loop uses. Direct actions, start and end are ordered within their clie
   timeout and dropped the late start, so the next call named a run that was already gone.
 - A session expires after five idle minutes, not during an in-flight action. Closing its
   driven tab also ends that session. End aborts, drains, removes an unused starter tab and
-  releases only this session's browser resources. The same MCP client can then start another
+  releases only this session's browser resources. Expiry leaves the tab open, because a quiet
+  client is often waiting for the user to say yes. `browserEnd` still works on that expired
+  session and closes the tab, but not after a Stop. The same MCP client can then start another
   task without reconnecting.
+
+## Closing tabs
+
+`OpenedTabs` (`browser/opened-tabs.ts`) lists the tabs TabRunner opened for one client: the task's
+own tab, each `open_tab`, and the tab a clicked link opens. `BridgeClient` shares one list between
+its runs and its direct session. A tab the user opened never gets on it, even when a run drives it.
+
+- `settle({ done: true })` closes the list. A finished run, `browserEnd` and `newConversation` call
+  it. A failed or stopped run leaves its tabs listed, so the next work that finishes closes them.
+  A question does not settle: its answer is a new run in the same tabs.
+- `keepOpen` hands the tabs to the user and drops them from the list. The answer to a question
+  inherits it from the run that asked.
+- A tab on the user's screen is handed over the same way. A page with a draft, or claimed by
+  another run, stays listed for the next pass.
+- `closeClient` closes the rest, unless a question is pending. An expired lease does not: a laptop
+  that slept looks the same as a client that left.
+- The list lives in `storage.session`. It outlives the worker and dies with the browser, because
+  Chrome gives old tab ids to new tabs after a restart.
+- `openerTabId` cannot tell whose click opened a tab. For a page in the background, Chrome names
+  the tab on the user's screen. The driver reads the link's address before it clicks, and `watch`
+  takes only the new tab with that address. Chrome also brings that tab to the front, so `watch`
+  puts the user's tab back, unless they were watching the page that opened it. A page that calls
+  `window.open` is not covered. That needs the `webNavigation` permission.
+
+Schedules use the same list, keyed by schedule id.
 
 ## Secrets
 

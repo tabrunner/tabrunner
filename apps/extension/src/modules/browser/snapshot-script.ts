@@ -525,17 +525,20 @@ export function generateSnapshot(opts: SnapshotOptions): SnapshotResult {
  * and the hit test checks that exact point: a restyled checkbox can be a 1px
  * ghost the rounding steps off (TodoMVC's "Mark all as complete"). When the
  * point hits neither the control nor one of its labels, the label is the
- * real target.
+ * real target. `newTabUrl` is set for a link that opens in a new tab.
  *
  * MUST be fully self-contained, like generateSnapshot.
  */
-export function refClickPoint(refId: string): { x: number; y: number } | null {
+export function refClickPoint(refId: string): { x: number; y: number; newTabUrl?: string } | null {
   const el = window.__tabrunnerRefs?.get(refId)?.deref();
   if (!el) return null;
+  const link = el.closest<HTMLAnchorElement>("a[href][target]");
+  const opensTab = link?.target && !/^_(self|parent|top)$/i.test(link.target);
+  const newTab = opensTab ? { newTabUrl: link.href } : {};
   const center = (target: Element) => {
     target.scrollIntoView({ block: "center", inline: "center" });
     const r = target.getBoundingClientRect();
-    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), ...newTab };
   };
   const point = center(el);
   const labels = [...((el as HTMLInputElement).labels ?? [])];
@@ -612,7 +615,9 @@ export function describeTarget(refId: string | null): RefTarget | null {
  * rich editor or a textbox with words in it (a mail draft, a half-written
  * post). Language-free and read-only. Plain one-line inputs are left out on
  * purpose: a filled search box is not a draft, and asking about it would make
- * the check fire on most pages.
+ * the check fire on most pages. Google's search box is a textarea, so a search
+ * field is left out by its role too, and so is text nobody can edit (GitHub
+ * shows a file's code in a read-only textarea).
  *
  * MUST be fully self-contained, like generateSnapshot.
  */
@@ -623,6 +628,9 @@ export function pageHoldsDraft(): boolean {
   for (const el of Array.from(fields).slice(0, 200)) {
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) continue;
+    if (el.matches('[role="combobox"], [role="searchbox"], [aria-readonly="true"]')) continue;
+    if (el.closest('search, [role="search"]')) continue;
+    if (el instanceof HTMLTextAreaElement && (el.readOnly || el.disabled)) continue;
     const text = el instanceof HTMLTextAreaElement ? el.value : (el.innerText ?? "");
     if (text.trim() !== "") return true;
   }
